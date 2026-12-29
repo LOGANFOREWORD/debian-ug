@@ -123,6 +123,9 @@ Installazione:
 sudo apt install ./dist/debian-ug_1.2.0_all.deb
 ```
 
+Il pacchetto e' anche allegato alla release GitHub:
+`https://github.com/LOGANFOREWORD/debian-ug/releases`
+
 Avvio:
 
 ```bash
@@ -181,6 +184,7 @@ python3 k16-taskmanager.py --check-update
 | `install.sh` | Installer Debian/Linux |
 | `uninstall.sh` | Disinstallazione |
 | `build-deb.sh` | Costruisce il pacchetto `.deb` |
+| `dist/debian-ug_1.2.0_all.deb` | Pacchetto Debian 1.2.0 |
 | `assets/` | Icone 16–512 px e banner |
 | `media/` | Screenshot e GIF della sola finestra |
 
