@@ -2,9 +2,9 @@
 
 ![Banner Debian Ug](assets/banner.png)
 
-**Debian Ug** è un task manager e monitor di sistema leggero per **Debian 13** con **Xfce**. Mostra CPU, RAM, GPU, VRAM, GTT, dischi e processi in un'unica finestra, in italiano.
+**Debian Ug** è un task manager e monitor di sistema leggero per **Debian 13**. Mostra CPU, RAM, GPU, VRAM, GTT, dischi e processi in un'unica finestra, in italiano.
 
-È pensato per restare aperto mentre si lavora: un solo file Python, interfaccia GTK 3, lettura diretta di `/proc` e `/sys`. Non usa `psutil` e non apre dispositivi DRM propri.
+È un solo file Python con interfaccia GTK 3. Legge `/proc` e `/sys` direttamente. Non usa `psutil` e non apre dispositivi DRM propri.
 
 L'icona è originale: un monitor di sistema unito a una spirale disegnata per questo progetto. Non è il logo ufficiale Debian né l'icona di Gestione attività di Windows.
 
@@ -18,95 +18,140 @@ Scheda **Dischi**:
 
 ![Debian Ug, scheda Dischi](media/screenshot-dischi.png)
 
-Aggiornamento live dei valori e dei grafici, poi passaggio alla scheda Dischi:
+Aggiornamento live della finestra, poi passaggio alla scheda Dischi:
 
 ![Animazione Debian Ug](media/debian-ug.gif)
-
-Icona nella finestra, nel pannello Xfce e sul desktop:
-
-![Icona nella barra del titolo](media/screenshot-icona-finestra.png)
-
-![Voce Debian Ug nel pannello](media/screenshot-pannello.png)
-
-![Launcher sul desktop](media/screenshot-icona-desktop.png)
 
 Icona grande:
 
 ![Icona Debian Ug](assets/debian-ug-512.png)
 
-## Cosa va bene
+## Cosa fa
 
 - **Cinque riquadri sempre visibili**: CPU (percentuale, frequenza, load, temperatura, barre per core), RAM, GPU, GTT e DISCO. Ogni riquadro di memoria mostra **usata / totale / libera**.
 - **Grafici degli ultimi due minuti** per CPU, RAM, VRAM, GTT e occupazione disco, con assi `-2 min` / `ora`.
 - **Tabella processi** con PID, nome, utente, CPU %, RAM, GPU %, VRAM e GTT. Si può filtrare, ordinare, vedere i dettagli e terminare un processo con conferma.
 - **Scheda Dischi** separata: capacità di `/` e `/boot/efi`, grafico lettura/scrittura e spazio libero nel tempo.
 - **Istanza unica**: un secondo avvio riporta in primo piano la finestra già aperta. `--dischi` apre direttamente la scheda Dischi.
-- **Intervallo regolabile** (1 s, 2 s, 5 s) e pausa. Il valore predefinito è 2 secondi, così il programma resta leggero.
-- **Adatto a una macchina con GPU AMD a memoria unificata**: distingue VRAM e GTT, cosa che un task manager generico spesso non fa.
+- **Intervallo regolabile** (1 s, 2 s, 5 s) e pausa. Il valore predefinito è 2 secondi.
+- **Tema blu notte**, vicino ai colori dell'icona.
 
-Sulla macchina di prova (mini PC con Ryzen 7 7735HS e Radeon 680M) la finestra a 1760×1200 mostra subito llama-server in cima per VRAM, LM Studio e il compositor, senza dover aprire altri strumenti.
+## Peso del processo
 
-## Peso sull'hardware
-
-Misure prese sul processo `python3 k16-taskmanager.py` a finestra aperta, scheda Processi, intervallo 2 s. Campione CPU: 8,01 secondi a riposo. Orario di Roma: 29 dicembre 2026, 20:25 CET.
+Misure prese solo sul processo `python3 k16-taskmanager.py`, finestra aperta, scheda Processi, intervallo 2 s. Campione CPU: 8,000 secondi a riposo. Orario di Roma: 29 dicembre 2026, 20:07 CET.
 
 | Voce | Valore misurato |
 |---|---|
-| RSS / RAM del processo | 80 652 KiB (78,8 MiB) |
-| Dimensione virtuale | 490 180 KiB |
+| RSS / RAM del processo | 80 708 KiB (78,8 MiB) |
 | Thread | 5 |
-| CPU media a riposo (8,01 s) | 2,372 % |
-| VRAM del processo | 0 B (nessun file descriptor DRM/render) |
-| GTT del processo | 0 B |
+| CPU media a riposo (8,000 s) | 3,500 % |
+| VRAM propria | 0 B |
+| GTT propria | 0 B |
 
-Memoria di sistema nello stesso momento, con il modello locale già caricato (il carico VRAM è del modello, non di Debian Ug):
-
-| Pool | Usata | Totale | Libera |
-|---|---|---|---|
-| VRAM | 15,64 GiB | 16,00 GiB | 364,2 MiB |
-| GTT | 266,7 MiB | 7,68 GiB | 7,42 GiB |
-| RAM | 4,350 GiB | 15,361 GiB | 11,012 GiB |
-
-Debian Ug resta sotto gli 80 MiB di RSS, usa circa il 2 % di un core a riposo e non occupa VRAM. Il costo principale è il ridisegno GTK ogni 2 secondi, non la GPU.
+Debian Ug resta sotto gli 80 MiB di RSS, usa pochi punti percentuali di un core a riposo e non occupa VRAM né GTT.
 
 ## Requisiti
 
-- Debian 13 o distribuzione Linux con `/proc` e `/sys`
-- Python 3
-- GTK 3 e PyGObject (`python3-gi`, `gir1.2-gtk-3.0`)
-- Cairo per i grafici (`python3-cairo` / PyGObject Cairo)
-- Sessione grafica X11 (provato su Xfce)
+| Voce | Valore |
+|---|---|
+| Sistema | Debian 13 (trixie). Riferimento di prova: Debian 13.8 |
+| Python | 3.9 o superiore. Riferimento di prova: Python 3.13.5 |
+| Pacchetti | `python3`, `python3-gi`, `gir1.2-gtk-3.0`, `python3-cairo` |
+| Librerie | GTK 3.24, PyGObject, Cairo |
+| RAM | almeno 128 MiB liberi per l'applicazione |
+| Disco | almeno 2 MiB per programma, icona e launcher |
+| Grafica | sessione X11. Riferimento di prova: Xfce su X11 |
+| Kernel | `/proc` e `/sys` montati |
 
-Pacchetti tipici su Debian:
+I valori GPU, VRAM e GTT compaiono quando il driver espone i nodi corrispondenti. Se un nodo manca, il riquadro mostra `n/d`.
+
+## Installazione su Debian / Linux
+
+Dalla cartella del progetto:
 
 ```bash
+chmod +x install.sh uninstall.sh build-deb.sh
+./install.sh
+```
+
+Senza privilegi di root, `install.sh` installa per l'utente corrente:
+
+- `~/bin/debian-ug`
+- `~/bin/k16-taskmanager.py`
+- icona in `~/.local/share/icons/hicolor/`
+- launcher `~/.local/share/applications/debian-ug.desktop`
+
+Se i pacchetti GTK mancano, installali prima:
+
+```bash
+sudo apt update
 sudo apt install python3 python3-gi gir1.2-gtk-3.0 python3-cairo
 ```
 
-## Avvio
+Come root, `install.sh` copia i file in `/usr/local`.
 
-Dalla cartella del progetto:
+Avvio dopo l'installazione utente:
+
+```bash
+~/bin/debian-ug
+~/bin/debian-ug --dischi
+```
+
+Oppure dal menu **Applicazioni → Sistema → Debian Ug**.
+
+### Pacchetto `.deb`
+
+Costruzione:
+
+```bash
+./build-deb.sh
+```
+
+Installazione:
+
+```bash
+sudo apt install ./dist/debian-ug_1.1.0_all.deb
+```
+
+Avvio:
+
+```bash
+debian-ug
+debian-ug --dischi
+```
+
+## Disinstallazione
+
+Installazione utente:
+
+```bash
+./uninstall.sh
+```
+
+Per togliere anche la copia in `~/bin`:
+
+```bash
+./uninstall.sh --purge-live
+```
+
+Pacchetto `.deb`:
+
+```bash
+sudo apt remove debian-ug
+```
+
+Installazione di sistema fatta da root con `install.sh`:
+
+```bash
+sudo ./uninstall.sh
+```
+
+## Avvio dal codice sorgente
 
 ```bash
 python3 k16-taskmanager.py
 python3 k16-taskmanager.py --dischi
 python3 k16-taskmanager.py --dump
-```
-
-Installazione utente, con icona e launcher:
-
-```bash
-mkdir -p "$HOME/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/256x256/apps"
-cp k16-taskmanager.py debian-ug.png "$HOME/bin/"
-cp debian-ug.desktop "$HOME/.local/share/applications/debian-ug.desktop"
-cp assets/debian-ug-256.png "$HOME/.local/share/icons/hicolor/256x256/apps/debian-ug.png"
-# opzionale: copia anche 16, 24, 32, 48, 64, 128 e 512 nelle rispettive cartelle hicolor
-```
-
-Poi avvia **Debian Ug** dal menu Applicazioni → Sistema, oppure:
-
-```bash
-python3 "$HOME/bin/k16-taskmanager.py"
 ```
 
 `--dump` stampa un riepilogo testuale senza aprire la finestra.
@@ -116,13 +161,16 @@ python3 "$HOME/bin/k16-taskmanager.py"
 | File | Contenuto |
 |---|---|
 | `k16-taskmanager.py` | Applicazione completa |
-| `debian-ug.png` | Icona 256×256 usata dalla finestra |
+| `debian-ug.png` | Icona usata dalla finestra |
 | `debian-ug.desktop` | Voce di menu / launcher |
+| `install.sh` | Installer Debian/Linux |
+| `uninstall.sh` | Disinstallazione |
+| `build-deb.sh` | Costruisce il pacchetto `.deb` |
 | `assets/` | Icone 16–512 px e banner |
-| `media/` | Screenshot e GIF |
+| `media/` | Screenshot e GIF della sola finestra |
 
 ## Note
 
 - L'interfaccia è in italiano.
-- I valori GPU/VRAM/GTT dipendono dai nodi esposti dal driver (`amdgpu` sulla macchina di prova). Se un nodo manca, il riquadro mostra `n/d`.
+- Serve una sessione grafica X11.
 - Il nome **Debian Ug** è quello dell'applicazione. La spirale nell'icona è un disegno originale, non il marchio Debian.

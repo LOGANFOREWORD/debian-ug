@@ -2,8 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 Debian Ug - Task Manager leggero, monitor prestazioni e dischi per
-Debian 13 (Xfce) sul mini PC K16 (AMD Ryzen 7 7735HS, GPU Radeon 680M,
-memoria unificata).
+Debian 13 con sessione grafica X11 (Xfce).
 
 Un solo file, GTK 3 + PyGObject + Cairo, lettura diretta di /proc e /sys.
 Nessuna dipendenza esterna (psutil facoltativo, non usato).
@@ -11,6 +10,8 @@ Nessuna dipendenza esterna (psutil facoltativo, non usato).
 Uso:
     python3 k16-taskmanager.py             # avvia la GUI
     python3 k16-taskmanager.py --dischi    # apre la scheda Dischi
+    python3 k16-taskmanager.py --sort pid  # ordina la tabella processi
+    python3 k16-taskmanager.py --massimizza
     python3 k16-taskmanager.py --dump      # stampa un riepilogo testuale
 
 Icona: cerca debian-ug.png accanto allo script, in ~/bin e nel tema hicolor.
@@ -1000,11 +1001,13 @@ def build_gui(collector):
     def hexcol(h):
         return Gdk.RGBA()
     # colore di base
-    BG = (0.13, 0.14, 0.17)
-    FG = (0.90, 0.92, 0.95)
-    ACCENT = (0.30, 0.65, 0.95)
-    WARN = (0.95, 0.55, 0.30)
-    OK = (0.35, 0.80, 0.45)
+    BG = (0.063, 0.086, 0.133)       # #101622, blu notte dell'icona
+    FG = (0.910, 0.933, 0.965)
+    ACCENT = (0.290, 0.639, 0.941)   # blu barre
+    WARN = (0.941, 0.541, 0.235)
+    OK = (0.341, 0.753, 0.416)
+    MUTED_AXIS = (0.557, 0.671, 0.769)
+    MUTED_LABEL = (0.490, 0.612, 0.722)
 
     # ------------------------------------------------------------------
     # Widget di disegno (sparkline / grafico)
@@ -1083,7 +1086,7 @@ def build_gui(collector):
             cr.line_to(left, top + plot_h)
             cr.stroke()
             if self.show_axis:
-                cr.set_source_rgba(0.72, 0.76, 0.82, 0.98)
+                cr.set_source_rgba(MUTED_AXIS[0], MUTED_AXIS[1], MUTED_AXIS[2], 0.98)
                 for frac in (1.0, 0.5, 0.0):
                     y = top + (1.0 - frac) * plot_h
                     label = self.axis_fmt(lo + frac * span)
@@ -1098,7 +1101,7 @@ def build_gui(collector):
                     cr.move_to(tx, ty)
                     cr.show_text(label)
                 xlab_y = top + plot_h + 16
-                cr.set_source_rgba(0.62, 0.66, 0.72, 0.95)
+                cr.set_source_rgba(MUTED_LABEL[0], MUTED_LABEL[1], MUTED_LABEL[2], 0.95)
                 cr.move_to(left, xlab_y)
                 cr.show_text("-2 min")
                 lab = "ora"
@@ -1196,7 +1199,7 @@ def build_gui(collector):
                 if n <= 16 and bw >= 10:
                     lab = str(i)
                     ext = cr.text_extents(lab)
-                    cr.set_source_rgba(0.62, 0.66, 0.72, 0.9)
+                    cr.set_source_rgba(MUTED_LABEL[0], MUTED_LABEL[1], MUTED_LABEL[2], 0.9)
                     cr.move_to(x + max(0.0, (bw - ext.width) / 2.0), h - 3)
                     cr.show_text(lab)
             cr.restore()
@@ -1246,7 +1249,7 @@ def build_gui(collector):
                 cr.stroke()
                 label = self.axis_fmt(lo + frac * span)
                 ext = cr.text_extents(label)
-                cr.set_source_rgba(0.72, 0.76, 0.82, 0.98)
+                cr.set_source_rgba(MUTED_AXIS[0], MUTED_AXIS[1], MUTED_AXIS[2], 0.98)
                 if frac >= 0.99:
                     ty = y + ext.height
                 elif frac <= 0.01:
@@ -1260,7 +1263,7 @@ def build_gui(collector):
             cr.line_to(left, top + plot_h)
             cr.stroke()
             xlab_y = top + plot_h + 16
-            cr.set_source_rgba(0.62, 0.66, 0.72, 0.95)
+            cr.set_source_rgba(MUTED_LABEL[0], MUTED_LABEL[1], MUTED_LABEL[2], 0.95)
             cr.move_to(left, xlab_y)
             cr.show_text("-2 min")
             lab = "ora"
@@ -1367,34 +1370,106 @@ def build_gui(collector):
 
         # ------------------------------------------------------------------
         def build_ui(self):
-            # CSS per il tema scuro
+            # CSS tema blu notte, vicino ai colori dell'icona (#101622 / #121c2a / #3a465c)
             css = """
             * { font-family: "Sans", sans-serif; }
-            window { background-color: #21232a; }
-            .panel, #panel { background-color: #2a2d35; border-radius: 8px; padding: 10px; }
-            .apptitle { font-size: 16pt; font-weight: bold; color: #e8ebf0; }
-            .title { font-size: 12pt; font-weight: bold; color: #e8ebf0; }
-            .proctitle { font-size: 13pt; font-weight: bold; color: #e8ebf0; }
-            .diskbig { font-size: 12pt; font-weight: bold; color: #e8ebf0; }
-            .metric { font-size: 14pt; font-weight: bold; color: #e8ebf0; }
-            .value { font-size: 11pt; color: #e8ebf0; }
-            .muted { font-size: 10pt; color: #9aa0ab; }
-            .accent { color: #4c9bf0; }
+            window, dialog, box, grid, notebook, notebook stack,
+            scrolledwindow, viewport, undershoot, overshoot {
+                background-image: none;
+                background-color: #101622;
+                color: #e8eef6;
+            }
+            headerbar {
+                background-image: none;
+                background-color: #121c2a;
+                color: #e8eef6;
+                border-bottom: 1px solid #3a465c;
+                box-shadow: none;
+                min-height: 44px;
+                padding: 4px 8px;
+            }
+            headerbar button {
+                background-image: none;
+                background-color: #1a2738;
+                color: #e8eef6;
+                border: 1px solid #3a465c;
+            }
+            .panel, #panel {
+                background-image: none;
+                background-color: #162233;
+                border: 1px solid #2a3c54;
+                border-radius: 8px;
+                padding: 10px;
+            }
+            .apptitle { font-size: 16pt; font-weight: bold; color: #e8eef6; }
+            .title { font-size: 12pt; font-weight: bold; color: #e8eef6; }
+            .proctitle { font-size: 13pt; font-weight: bold; color: #e8eef6; }
+            .diskbig { font-size: 12pt; font-weight: bold; color: #e8eef6; }
+            .metric { font-size: 14pt; font-weight: bold; color: #e8eef6; }
+            .value { font-size: 11pt; color: #d5e2f0; }
+            .muted { font-size: 10pt; color: #8eabc4; }
+            .accent { color: #4aa3f0; }
             .warn { color: #f08a3c; }
             .ok { color: #57c06a; }
-            .gpu { font-size: 14pt; font-weight: bold; color: #4cd0c0; }
+            .gpu { font-size: 14pt; font-weight: bold; color: #3ec8d4; }
             .gtt { font-size: 14pt; font-weight: bold; color: #b39bff; }
             .disk { font-size: 14pt; font-weight: bold; color: #7ec8ff; }
-            button { background-color: #3a3e4a; color: #e8ebf0; border-radius: 6px; padding: 5px 12px; }
-            button:hover { background-color: #4a4e5c; }
-            button:disabled { color: #6b707b; }
-            entry { background-color: #3a3e4a; color: #e8ebf0; border-radius: 6px; padding: 6px 8px; font-size: 11pt; }
-            treeview { background-color: #1b1d23; color: #e8ebf0; font-size: 11.5pt; }
-            treeview:selected { background-color: #2f5f96; color: #ffffff; }
-            treeview header button { font-size: 10.5pt; font-weight: bold; padding: 6px 8px; }
-            notebook { background-color: #21232a; }
-            notebook tab { background-color: #2a2d35; color: #9aa0ab; padding: 6px 18px; margin-right: 3px; border-radius: 6px 6px 0 0; }
-            notebook tab:checked { background-color: #3a3e4a; color: #e8ebf0; font-weight: bold; }
+            button {
+                background-image: none;
+                background-color: #1e3148;
+                color: #e8eef6;
+                border: 1px solid #3a465c;
+                border-radius: 6px;
+                padding: 5px 12px;
+            }
+            button:hover { background-color: #27415e; }
+            button:disabled { color: #6b7f94; }
+            entry {
+                background-color: #0e1724;
+                color: #e8eef6;
+                border: 1px solid #3a465c;
+                border-radius: 6px;
+                padding: 6px 8px;
+                font-size: 11pt;
+            }
+            treeview { background-color: #0e1724; color: #e8eef6; font-size: 11.5pt; }
+            treeview:selected { background-color: #1d4f86; color: #ffffff; }
+            treeview header button {
+                background-image: none;
+                background-color: #162233;
+                color: #c5d7ea;
+                font-size: 10.5pt;
+                font-weight: bold;
+                padding: 6px 8px;
+                border: none;
+            }
+            notebook { background-color: #101622; background-image: none; }
+            notebook header, notebook header.top, notebook > header, notebook tabs {
+                background-image: none;
+                background-color: #101622;
+                border-color: #3a465c;
+            }
+            notebook tab {
+                background-image: none;
+                background-color: #162233;
+                color: #8eabc4;
+                padding: 6px 18px;
+                margin-right: 3px;
+                border-radius: 6px 6px 0 0;
+            }
+            notebook tab:checked {
+                background-image: none;
+                background-color: #1e3148;
+                color: #e8eef6;
+                font-weight: bold;
+            }
+            notebook tab label { color: inherit; }
+            combobox, combobox button {
+                background-image: none;
+                background-color: #1e3148;
+                color: #e8eef6;
+            }
+            scrollbar slider { background-color: #3a465c; border-radius: 6px; }
             """
             try:
                 provider = Gtk.CssProvider()
@@ -1435,7 +1510,12 @@ def build_gui(collector):
             self.interval_combo.connect("changed", self.on_interval)
             top.pack_end(self.interval_combo, False, False, 0)
             top.pack_end(styled_label("Aggiorna ogni", "muted"), False, False, 0)
-            main.pack_start(top, False, False, 0)
+            header = Gtk.HeaderBar()
+            header.set_show_close_button(True)
+            header.set_title("Debian Ug")
+            top.set_hexpand(True)
+            header.set_custom_title(top)
+            self.set_titlebar(header)
 
             # --- schede: Processi / Dischi ---
             self.notebook = Gtk.Notebook()
@@ -1841,6 +1921,19 @@ def build_gui(collector):
             self._update_sort_indicator()
             self.refresh_table()
 
+        def set_sort(self, key, descending=None):
+            """Imposta colonna e verso di ordinamento della tabella processi."""
+            valid = ("pid", "name", "user", "cpu", "ram", "gpu", "vram", "gtt")
+            if key not in valid:
+                return
+            self.sort_col = key
+            if descending is None:
+                self.sort_desc = key in ("cpu", "ram", "gpu", "vram", "gtt")
+            else:
+                self.sort_desc = bool(descending)
+            self._update_sort_indicator()
+            self.refresh_table()
+
         def on_search(self, entry):
             self.filter_text = entry.get_text().strip().lower()
             self.refresh_table()
@@ -2143,6 +2236,10 @@ def main():
 
     GLib.set_prgname("debian-ug")
     GLib.set_application_name("Debian Ug")
+    try:
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+    except Exception:
+        pass
 
     class K16Application(Gtk.Application):
         """Istanza unica: un secondo avvio riporta in primo piano la finestra."""
@@ -2152,15 +2249,29 @@ def main():
                 flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
             self.win = None
             self._pagina_iniziale = "processi"
+            self._sort_iniziale = None
+            self._massimizza = False
 
         def do_command_line(self, command_line):
             args = command_line.get_arguments()
             vuole_dischi = "--dischi" in args or "--disk" in args
+            sort_key = None
+            if "--sort" in args:
+                idx = args.index("--sort")
+                if idx + 1 < len(args):
+                    sort_key = args[idx + 1].strip().lower()
             if self.win is None:
                 self._pagina_iniziale = "dischi" if vuole_dischi else "processi"
+                self._sort_iniziale = sort_key
+                self._massimizza = "--massimizza" in args
             self.activate()
-            if vuole_dischi and self.win is not None:
-                self.win.show_page("dischi")
+            if self.win is not None:
+                if vuole_dischi:
+                    self.win.show_page("dischi")
+                if sort_key:
+                    self.win.set_sort(sort_key)
+                if "--massimizza" in args:
+                    self.win.maximize()
             return 0
 
         def do_activate(self):
@@ -2170,8 +2281,12 @@ def main():
                 self.win.show_all()
                 apply_window_icon(self.win)
                 self.win.show_page(self._pagina_iniziale)
+                if self._sort_iniziale:
+                    self.win.set_sort(self._sort_iniziale)
                 self.win.resize(1760, 1200)
                 self.win.move(80, 36)
+                if self._massimizza:
+                    self.win.maximize()
             else:
                 apply_window_icon(self.win)
             self.win.present()
