@@ -1,0 +1,16 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Debian Ug
+Name[it]=Debian Ug
+GenericName=Monitor di sistema
+GenericName[it]=Monitor di sistema
+Comment=Monitor prestazioni leggero: CPU, RAM, GPU, VRAM, GTT, dischi e processi
+Comment[it]=Monitor prestazioni leggero: CPU, RAM, GPU, VRAM, GTT, dischi e processi
+Exec=python3 k16-taskmanager.py
+Icon=debian-ug
+Terminal=false
+Categories=System;Monitor;
+Keywords=taskmanager;cpu;ram;gpu;vram;gtt;dischi;processi;
+StartupNotify=true
+StartupWMClass=debian-ug
