@@ -10,9 +10,11 @@ Nessuna dipendenza esterna (psutil facoltativo, non usato).
 Uso:
     python3 k16-taskmanager.py             # avvia la GUI
     python3 k16-taskmanager.py --dischi    # apre la scheda Dischi
+    python3 k16-taskmanager.py --info      # apre la scheda Info
     python3 k16-taskmanager.py --sort pid  # ordina la tabella processi
     python3 k16-taskmanager.py --massimizza
     python3 k16-taskmanager.py --dump      # stampa un riepilogo testuale
+    python3 k16-taskmanager.py --check-update  # controlla GitHub senza GUI
 
 Icona: cerca debian-ug.png accanto allo script, in ~/bin e nel tema hicolor.
 """
@@ -24,6 +26,25 @@ import time
 import glob
 import pwd
 import math
+import json
+import shutil
+import zipfile
+import hashlib
+import tempfile
+import threading
+import subprocess
+import urllib.error
+import urllib.request
+
+APP_NAME = "Debian Ug"
+APP_VERSION = "1.2.0"
+GITHUB_REPO = "LOGANFOREWORD/debian-ug"
+GITHUB_API = "https://api.github.com/repos/" + GITHUB_REPO
+GITHUB_RAW_VERSION = "https://raw.githubusercontent.com/%s/main/VERSION" % GITHUB_REPO
+GITHUB_RAW_PY = "https://raw.githubusercontent.com/%s/main/k16-taskmanager.py" % GITHUB_REPO
+GITHUB_ZIP_MAIN = "https://github.com/%s/archive/refs/heads/main.zip" % GITHUB_REPO
+GITHUB_TAGS = GITHUB_API + "/tags"
+USER_AGENT = "DebianUg/%s" % APP_VERSION
 
 # -----------------------------------------------------------------------------
 # Percorsi di sistema
@@ -79,6 +100,479 @@ def _read_float(path):
         return float(txt)
     except ValueError:
         return None
+
+
+def installed_version():
+    """Versione installata: file VERSION accanto allo script, altrimenti APP_VERSION."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    home = os.path.expanduser("~")
+    for path in (
+        os.path.join(here, "VERSION"),
+        os.path.join(home, "bin", "VERSION"),
+        os.path.join(home, ".local", "lib", "debian-ug", "VERSION"),
+        "/usr/lib/debian-ug/VERSION",
+        "/usr/local/lib/debian-ug/VERSION",
+    ):
+        txt = _read(path)
+        if txt:
+            ver = txt.strip().split()[0]
+            if re.match(r"^\d+(\.\d+)*$", ver):
+                return ver
+    return APP_VERSION
+
+
+def parse_version(text):
+    """Converte '1.2.0' o 'v1.2.0' in tupla di interi. None se non valida."""
+    if not text:
+        return None
+    text = str(text).strip()
+    if text.lower().startswith("v"):
+        text = text[1:]
+    parts = []
+    for tok in text.split("."):
+        if not tok.isdigit():
+            return None
+        parts.append(int(tok))
+    return tuple(parts) if parts else None
+
+
+def version_newer(remote, local):
+    a = parse_version(remote)
+    b = parse_version(local)
+    if a is None or b is None:
+        return False
+    n = max(len(a), len(b))
+    a = a + (0,) * (n - len(a))
+    b = b + (0,) * (n - len(b))
+    return a > b
+
+
+def _http_get(url, timeout=12, max_bytes=12 * 1024 * 1024):
+    """GET HTTPS verso GitHub. Nessun token, solo URL pubblici."""
+    if not (url.startswith("https://api.github.com/")
+            or url.startswith("https://raw.githubusercontent.com/")
+            or url.startswith("https://github.com/")
+            or url.startswith("https://codeload.github.com/")
+            or url.startswith("https://objects.githubusercontent.com/")):
+        raise ValueError("URL non consentito")
+    req = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT,
+        "Accept": "application/vnd.github+json, application/octet-stream, text/plain, */*",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ValueError("risposta troppo grande")
+        return data, dict(resp.headers), getattr(resp, "status", 200)
+
+
+def check_github_update():
+    """
+    Controlla GitHub se esiste una versione piu' nuova.
+    Ritorna un dict con chiavi: ok, local, remote, newer, source, message, zip_url.
+    """
+    local = installed_version()
+    result = {
+        "ok": False,
+        "local": local,
+        "remote": None,
+        "newer": False,
+        "source": None,
+        "message": "",
+        "zip_url": GITHUB_ZIP_MAIN,
+        "deb_url": None,
+        "notes": "",
+    }
+    # 1) release ufficiale, se esiste
+    try:
+        raw, _hdrs, _st = _http_get(GITHUB_API + "/releases/latest", timeout=10, max_bytes=512 * 1024)
+        info = json.loads(raw.decode("utf-8", "replace"))
+        tag = (info.get("tag_name") or "").strip()
+        remote = tag[1:] if tag.lower().startswith("v") else tag
+        if parse_version(remote):
+            result["remote"] = remote
+            result["source"] = "release"
+            result["notes"] = (info.get("name") or tag)
+            zip_url = info.get("zipball_url") or GITHUB_ZIP_MAIN
+            deb_url = None
+            for asset in info.get("assets") or []:
+                name = (asset.get("name") or "").lower()
+                url = asset.get("browser_download_url") or ""
+                if not url.startswith("https://"):
+                    continue
+                if name.endswith(".deb") and deb_url is None:
+                    deb_url = url
+                elif name.endswith(".zip"):
+                    zip_url = url
+            result["zip_url"] = zip_url
+            result["deb_url"] = deb_url
+            result["ok"] = True
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            result["message"] = "GitHub release: HTTP %s" % exc.code
+    except Exception as exc:
+        result["message"] = "GitHub release: %s" % exc
+
+    # 2) file VERSION sul ramo main
+    if not result["ok"]:
+        try:
+            raw, _hdrs, _st = _http_get(GITHUB_RAW_VERSION, timeout=10, max_bytes=4096)
+            remote = raw.decode("utf-8", "replace").strip().split()[0]
+            if parse_version(remote):
+                result["remote"] = remote
+                result["source"] = "VERSION"
+                result["zip_url"] = GITHUB_ZIP_MAIN
+                result["ok"] = True
+        except urllib.error.HTTPError as exc:
+            result["message"] = "GitHub VERSION: HTTP %s" % exc.code
+        except Exception as exc:
+            result["message"] = "GitHub VERSION: %s" % exc
+
+    # 3) APP_VERSION nel file principale del ramo main
+    if not result["ok"]:
+        try:
+            raw, _hdrs, _st = _http_get(GITHUB_RAW_PY, timeout=12, max_bytes=512 * 1024)
+            body = raw.decode("utf-8", "replace")
+            m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', body, re.M)
+            remote = m.group(1) if m else ""
+            if parse_version(remote):
+                result["remote"] = remote
+                result["source"] = "APP_VERSION"
+                result["zip_url"] = GITHUB_ZIP_MAIN
+                result["ok"] = True
+        except urllib.error.HTTPError as exc:
+            result["message"] = "GitHub APP_VERSION: HTTP %s" % exc.code
+        except Exception as exc:
+            result["message"] = "GitHub APP_VERSION: %s" % exc
+
+    if not result["ok"]:
+        if not result["message"]:
+            result["message"] = "Impossibile leggere la versione su GitHub."
+        return result
+
+    result["newer"] = version_newer(result["remote"], local)
+    if result["newer"]:
+        result["message"] = "Disponibile aggiornamento %s (installata %s)." % (result["remote"], local)
+    else:
+        result["message"] = "Debian Ug e' aggiornato (versione %s)." % local
+    return result
+
+
+def _safe_zip_members(zf):
+    names = []
+    for info in zf.infolist():
+        name = info.filename.replace("\\", "/")
+        if name.startswith("/") or ".." in name.split("/"):
+            raise ValueError("archivio con percorsi non sicuri")
+        names.append(name)
+    return names
+
+
+def _find_zip_file(names, filename):
+    filename = filename.lower()
+    hits = [n for n in names if n.lower().endswith("/" + filename) or n.lower() == filename]
+    hits.sort(key=lambda n: n.count("/"))
+    return hits[0] if hits else None
+
+
+def apply_github_update(zip_url=None):
+    """
+    Scarica lo zip da GitHub e installa i file nella home utente.
+    Non usa token e non chiede sudo. Fa backup prima di sovrascrivere.
+    Ritorna (ok, messaggio).
+    """
+    url = zip_url or GITHUB_ZIP_MAIN
+    home = os.path.expanduser("~")
+    tmpdir = tempfile.mkdtemp(prefix="debian-ug-upd-")
+    try:
+        raw, _hdrs, _st = _http_get(url, timeout=40, max_bytes=20 * 1024 * 1024)
+        zip_path = os.path.join(tmpdir, "update.zip")
+        with open(zip_path, "wb") as f:
+            f.write(raw)
+        extract_dir = os.path.join(tmpdir, "src")
+        os.makedirs(extract_dir, exist_ok=True)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            names = _safe_zip_members(zf)
+            zf.extractall(extract_dir)
+        py_name = _find_zip_file(names, "k16-taskmanager.py")
+        if not py_name:
+            return False, "Nello zip GitHub manca k16-taskmanager.py."
+        src_root = os.path.join(extract_dir, os.path.dirname(py_name))
+        new_py = os.path.join(src_root, "k16-taskmanager.py")
+        if not os.path.isfile(new_py):
+            return False, "File applicazione non trovato dopo l'estrazione."
+        with open(new_py, "r", encoding="utf-8", errors="replace") as f:
+            body = f.read()
+        if "Debian Ug" not in body and "DebianUgWindow" not in body:
+            return False, "Il file scaricato non sembra Debian Ug."
+
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup = os.path.join(home, ".local", "share", "debian-ug", "backup-update-" + stamp)
+        os.makedirs(backup, exist_ok=True)
+        targets = [
+            os.path.join(home, "bin", "k16-taskmanager.py"),
+            os.path.join(home, ".local", "lib", "debian-ug", "k16-taskmanager.py"),
+            os.path.join(home, "bin", "debian-ug.png"),
+            os.path.join(home, "bin", "VERSION"),
+            os.path.join(home, ".local", "lib", "debian-ug", "VERSION"),
+        ]
+        for path in targets:
+            if os.path.isfile(path):
+                shutil.copy2(path, os.path.join(backup, os.path.basename(path) + "." + hashlib.sha1(path.encode()).hexdigest()[:8]))
+
+        os.makedirs(os.path.join(home, "bin"), exist_ok=True)
+        os.makedirs(os.path.join(home, ".local", "lib", "debian-ug"), exist_ok=True)
+        dest_py = [
+            os.path.join(home, "bin", "k16-taskmanager.py"),
+            os.path.join(home, ".local", "lib", "debian-ug", "k16-taskmanager.py"),
+        ]
+        # se l'app gira da /usr ed e' scrivibile, aggiorna anche quella copia
+        for extra in ("/usr/lib/debian-ug/k16-taskmanager.py", "/usr/local/lib/debian-ug/k16-taskmanager.py"):
+            if os.path.isfile(extra) and os.access(extra, os.W_OK):
+                dest_py.append(extra)
+        running = os.path.abspath(__file__)
+        if os.path.isfile(running) and os.access(running, os.W_OK) and running not in dest_py:
+            dest_py.append(running)
+        for dest in dest_py:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix=".debian-ug-", dir=os.path.dirname(dest) or ".")
+            os.close(fd)
+            try:
+                shutil.copy2(new_py, tmp_path)
+                os.chmod(tmp_path, 0o755)
+                os.replace(tmp_path, dest)
+            except Exception:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
+
+        ver_src = os.path.join(src_root, "VERSION")
+        remote_ver = None
+        if os.path.isfile(ver_src):
+            with open(ver_src, encoding="utf-8", errors="replace") as f:
+                remote_ver = f.read().strip().split()[0]
+        else:
+            m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', body, re.M)
+            remote_ver = m.group(1) if m else None
+        if remote_ver and parse_version(remote_ver):
+            for dest in (
+                os.path.join(home, "bin", "VERSION"),
+                os.path.join(home, ".local", "lib", "debian-ug", "VERSION"),
+            ):
+                with open(dest, "w", encoding="utf-8") as f:
+                    f.write(remote_ver + "\n")
+
+        icon_name = _find_zip_file(names, "debian-ug.png")
+        if icon_name:
+            icon_src = os.path.join(extract_dir, icon_name)
+            if os.path.isfile(icon_src):
+                shutil.copy2(icon_src, os.path.join(home, "bin", "debian-ug.png"))
+                shutil.copy2(icon_src, os.path.join(home, ".local", "lib", "debian-ug", "debian-ug.png"))
+                for size in (16, 24, 32, 48, 64, 128, 256, 512):
+                    sized = _find_zip_file(names, "debian-ug-%d.png" % size)
+                    src_icon = os.path.join(extract_dir, sized) if sized else icon_src
+                    dest_dir = os.path.join(home, ".local", "share", "icons", "hicolor",
+                                            "%dx%d" % (size, size), "apps")
+                    os.makedirs(dest_dir, exist_ok=True)
+                    if os.path.isfile(src_icon):
+                        shutil.copy2(src_icon, os.path.join(dest_dir, "debian-ug.png"))
+
+        launcher = os.path.join(home, "bin", "debian-ug")
+        with open(launcher, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexec python3 \"%s/bin/k16-taskmanager.py\" \"$@\"\n" % home)
+        os.chmod(launcher, 0o755)
+        return True, ("Aggiornamento installato. Backup in %s. "
+                      "Riavvio di Debian Ug in corso." % backup)
+    except Exception as exc:
+        return False, "Aggiornamento non riuscito: %s" % exc
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def apply_github_deb(deb_url):
+    """Scarica il .deb della release e lo installa. sudo solo se non chiede password."""
+    if not deb_url:
+        return False, "Nessun pacchetto .deb nella release GitHub."
+    home = os.path.expanduser("~")
+    tmpdir = tempfile.mkdtemp(prefix="debian-ug-deb-")
+    try:
+        raw, _hdrs, _st = _http_get(deb_url, timeout=40, max_bytes=20 * 1024 * 1024)
+        deb_path = os.path.join(tmpdir, "debian-ug.deb")
+        with open(deb_path, "wb") as f:
+            f.write(raw)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup = os.path.join(home, ".local", "share", "debian-ug", "backup-update-" + stamp)
+        os.makedirs(backup, exist_ok=True)
+        live = os.path.join(home, "bin", "k16-taskmanager.py")
+        if os.path.isfile(live):
+            shutil.copy2(live, os.path.join(backup, "k16-taskmanager.py"))
+        try:
+            subprocess.check_call(
+                ["sudo", "-n", "apt-get", "install", "-y", deb_path],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+            return True, ("Pacchetto .deb installato con apt. Backup in %s. "
+                          "Riavvio di Debian Ug in corso." % backup)
+        except Exception:
+            pass
+        extract_dir = os.path.join(tmpdir, "root")
+        os.makedirs(extract_dir, exist_ok=True)
+        subprocess.check_call(["dpkg-deb", "-x", deb_path, extract_dir], timeout=30)
+        new_py = os.path.join(extract_dir, "usr", "lib", "debian-ug", "k16-taskmanager.py")
+        if not os.path.isfile(new_py):
+            return False, "Nel pacchetto .deb manca k16-taskmanager.py."
+        os.makedirs(os.path.join(home, "bin"), exist_ok=True)
+        os.makedirs(os.path.join(home, ".local", "lib", "debian-ug"), exist_ok=True)
+        for dest in (
+            os.path.join(home, "bin", "k16-taskmanager.py"),
+            os.path.join(home, ".local", "lib", "debian-ug", "k16-taskmanager.py"),
+        ):
+            shutil.copy2(new_py, dest)
+            os.chmod(dest, 0o755)
+        ver_src = os.path.join(extract_dir, "usr", "lib", "debian-ug", "VERSION")
+        if os.path.isfile(ver_src):
+            for dest in (
+                os.path.join(home, "bin", "VERSION"),
+                os.path.join(home, ".local", "lib", "debian-ug", "VERSION"),
+            ):
+                shutil.copy2(ver_src, dest)
+        icon_src = os.path.join(extract_dir, "usr", "lib", "debian-ug", "debian-ug.png")
+        if os.path.isfile(icon_src):
+            shutil.copy2(icon_src, os.path.join(home, "bin", "debian-ug.png"))
+        return True, ("Pacchetto .deb estratto nella home, senza sudo. Backup in %s. "
+                      "Riavvio di Debian Ug in corso." % backup)
+    except Exception as exc:
+        return False, "Installazione .deb non riuscita: %s" % exc
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def apply_available_update(info):
+    """Installa l'aggiornamento: preferisce il .deb della release, altrimenti lo zip."""
+    info = info or {}
+    deb_url = info.get("deb_url")
+    if deb_url:
+        ok, msg = apply_github_deb(deb_url)
+        if ok:
+            return ok, msg
+    return apply_github_update(info.get("zip_url") or GITHUB_ZIP_MAIN)
+
+
+def relaunch_debian_ug():
+    """Riavvia Debian Ug dopo un aggiornamento, sul DISPLAY corrente."""
+    home = os.path.expanduser("~")
+    target = os.path.join(home, "bin", "k16-taskmanager.py")
+    if not os.path.isfile(target):
+        target = os.path.abspath(__file__)
+    env = os.environ.copy()
+    env.setdefault("DISPLAY", ":0")
+    helper = os.path.join(tempfile.gettempdir(), "debian-ug-relaunch.sh")
+    with open(helper, "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\n")
+        f.write("sleep 0.8\n")
+        f.write("export DISPLAY=\"${DISPLAY:-:0}\"\n")
+        f.write("exec python3 \"%s\"\n" % target.replace('"', ""))
+    os.chmod(helper, 0o755)
+    subprocess.Popen(
+        ["/bin/sh", helper],
+        env=env,
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def read_ram_frequency_mts():
+    """
+    Legge la frequenza della RAM dal sistema, in MT/s.
+    Non inventa il valore: se nessuna fonte e' leggibile ritorna None.
+    """
+    speeds = []
+
+    # 1) EDAC, se il kernel lo espone
+    for path in glob.glob("/sys/devices/system/edac/mc/mc*/dimm*/dimm_mem_speed"):
+        val = _read_int(path)
+        if val and val > 0:
+            speeds.append(val)
+    for path in glob.glob("/sys/devices/system/edac/mc/mc*/dimm*/dimm_speed"):
+        txt = _read(path) or ""
+        m = re.search(r"(\d+)\s*(MT/s|MHz)?", txt, re.I)
+        if m:
+            speeds.append(int(m.group(1)))
+
+    # 2) DMI type 17, solo se i raw sono leggibili dall'utente
+    if not speeds:
+        for entry in glob.glob("/sys/firmware/dmi/entries/17-*"):
+            raw_path = os.path.join(entry, "raw")
+            try:
+                with open(raw_path, "rb") as f:
+                    data = f.read()
+            except Exception:
+                continue
+            if len(data) < 0x17:
+                continue
+            conf = 0
+            if len(data) >= 0x22:
+                conf = int.from_bytes(data[0x20:0x22], "little")
+            speed = int.from_bytes(data[0x15:0x17], "little")
+            use = conf if conf not in (0, 0xFFFF) else speed
+            if use not in (0, 0xFFFF) and 200 <= use <= 20000:
+                speeds.append(use)
+
+    # 3) dmidecode, anche da /usr/sbin, solo se gira senza password
+    if not speeds:
+        cmds = (
+            ["dmidecode", "-t", "memory"],
+            ["/usr/sbin/dmidecode", "-t", "memory"],
+            ["sudo", "-n", "/usr/sbin/dmidecode", "-t", "memory"],
+        )
+        for cmd in cmds:
+            try:
+                out = subprocess.check_output(
+                    cmd, stderr=subprocess.DEVNULL, timeout=3)
+            except Exception:
+                continue
+            txt = out.decode("utf-8", "replace")
+            for m in re.finditer(r"Configured Memory Speed:\s*(\d+)\s*MT/s", txt):
+                speeds.append(int(m.group(1)))
+            if not speeds:
+                for m in re.finditer(r"^\s*Speed:\s*(\d+)\s*MT/s", txt, re.M):
+                    speeds.append(int(m.group(1)))
+            if speeds:
+                break
+
+    # 4) log del kernel, solo se riportano una frequenza numerica
+    if not speeds:
+        blobs = []
+        try:
+            blobs.append(subprocess.check_output(
+                ["journalctl", "-k", "-b", "0", "--no-pager"],
+                stderr=subprocess.DEVNULL, timeout=4).decode("utf-8", "replace"))
+        except Exception:
+            pass
+        try:
+            blobs.append(subprocess.check_output(
+                ["dmesg"], stderr=subprocess.DEVNULL, timeout=3).decode("utf-8", "replace"))
+        except Exception:
+            pass
+        for txt in blobs:
+            for m in re.finditer(r"(\d{3,5})\s*MT/s", txt):
+                val = int(m.group(1))
+                if 800 <= val <= 12000:
+                    speeds.append(val)
+            for m in re.finditer(r"(?:LPDDR5X?|DDR5|DDR4)[- ](\d{3,5})", txt, re.I):
+                val = int(m.group(1))
+                if 800 <= val <= 12000:
+                    speeds.append(val)
+
+    if not speeds:
+        return None
+    # valore piu' frequente, poi il massimo
+    counts = {}
+    for s in speeds:
+        counts[s] = counts.get(s, 0) + 1
+    return sorted(counts.items(), key=lambda kv: (kv[1], kv[0]))[-1][0]
 
 
 def _fmt_bytes(n):
@@ -543,6 +1037,7 @@ class Collector:
         self._pid_uid = {}
         self._last_procs = []
         self._last_snapshot = None
+        self._ram_freq_mts = read_ram_frequency_mts()
 
     def _count_cores(self):
         try:
@@ -706,6 +1201,7 @@ class Collector:
             "ram_total_gib": ram_total_gib,
             "ram_free_gib": ram_free_gib,
             "ram_pct": ram_pct,
+            "ram_freq_mts": self._ram_freq_mts,
             "swap_used_gib": swap_used_gib,
             "swap_total_gib": swap_total_gib,
             "swap_pct": swap_pct,
@@ -855,6 +1351,9 @@ class Collector:
         print("RAM: usata %.3f GiB / totale %.3f GiB / libera %.3f GiB (%s)" % (
             data["ram_used_gib"], data["ram_total_gib"], data["ram_free_gib"],
             _fmt_pct(data["ram_pct"])))
+        freq = data.get("ram_freq_mts")
+        print("Frequenza RAM: %s" % (("%d MT/s" % freq) if freq else "n/d"))
+        print("Versione Debian Ug: %s" % installed_version())
         print("Swap: usata %.3f GiB / totale %.3f GiB (%s)" % (
             data["swap_used_gib"], data["swap_total_gib"], _fmt_pct(data["swap_pct"])))
         print("-" * 60)
@@ -1156,52 +1655,56 @@ def build_gui(collector):
             return "max %s%s   media %s%s\n%d campioni" % (
                 fmt % max(vals), unit, fmt % media, unit, len(vals))
 
-    class BarGraph(Gtk.DrawingArea):
-        """Barre verticali per i core CPU, con binario di fondo."""
-        def __init__(self, values, max_bars=16):
+    class CoreSquares(Gtk.DrawingArea):
+        """Quadratini piccoli dei core CPU, da mettere a destra del riquadro."""
+        def __init__(self, values, max_cores=16):
             super().__init__()
             self.values = values
-            self.max_bars = max_bars
-            self.set_size_request(-1, 56)
+            self.max_cores = max_cores
+            self.set_size_request(78, 78)
             self.connect("draw", self.on_draw)
 
         def on_draw(self, area, cr):
             w = area.get_allocated_width()
             h = area.get_allocated_height()
-            vals = self.values[:self.max_bars]
+            vals = self.values[:self.max_cores]
             n = len(vals)
-            if n == 0 or w <= 8 or h <= 16:
+            if n == 0 or w < 16 or h < 16:
                 return
+            cols = 4 if n > 8 else 2
+            rows = int(math.ceil(n / float(cols)))
+            gap = 3.0
+            side = min((w - gap * (cols + 1)) / cols, (h - gap * (rows + 1)) / rows, 12.0)
+            side = max(7.0, side)
+            grid_w = cols * side + (cols - 1) * gap
+            grid_h = rows * side + (rows - 1) * gap
+            ox = max(0.0, (w - grid_w) / 2.0)
+            oy = max(0.0, (h - grid_h) / 2.0)
             cr.save()
-            cr.rectangle(0, 0, w, h)
-            cr.clip()
-            plot_h = h - 14
-            bar_w = w / float(n)
-            cr.set_font_size(9.0)
             for i, v in enumerate(vals):
-                x = i * bar_w + 1.5
-                bw = max(2.0, bar_w - 3)
-                bh = max(0.0, min(100.0, v)) / 100.0 * (plot_h - 2)
-                y = plot_h - bh
-                # fondo
-                cr.set_source_rgba(1, 1, 1, 0.07)
-                cr.rectangle(x, 1, bw, plot_h - 2)
+                r = i // cols
+                c = i % cols
+                x = ox + c * (side + gap)
+                y = oy + r * (side + gap)
+                cr.set_source_rgba(1, 1, 1, 0.08)
+                cr.rectangle(x, y, side, side)
                 cr.fill()
+                fill = max(0.0, min(100.0, v)) / 100.0
                 if v >= 80:
                     col = WARN
                 elif v >= 50:
                     col = (0.95, 0.75, 0.35)
                 else:
                     col = ACCENT
-                cr.set_source_rgba(col[0], col[1], col[2], 0.92)
-                cr.rectangle(x, y, bw, bh)
-                cr.fill()
-                if n <= 16 and bw >= 10:
-                    lab = str(i)
-                    ext = cr.text_extents(lab)
-                    cr.set_source_rgba(MUTED_LABEL[0], MUTED_LABEL[1], MUTED_LABEL[2], 0.9)
-                    cr.move_to(x + max(0.0, (bw - ext.width) / 2.0), h - 3)
-                    cr.show_text(lab)
+                if fill > 0:
+                    fh = max(1.0, side * fill)
+                    cr.set_source_rgba(col[0], col[1], col[2], 0.95)
+                    cr.rectangle(x, y + side - fh, side, fh)
+                    cr.fill()
+                cr.set_source_rgba(0.35, 0.48, 0.64, 0.9)
+                cr.set_line_width(1.0)
+                cr.rectangle(x + 0.5, y + 0.5, side - 1.0, side - 1.0)
+                cr.stroke()
             cr.restore()
 
         def set_values(self, values):
@@ -1485,7 +1988,7 @@ def build_gui(collector):
             main.set_border_width(10)
             self.add(main)
 
-            # --- barra superiore (titolo + controlli) ---
+            # --- barra superiore: un solo logo, accanto al titolo ---
             top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             icon_pix = None
             try:
@@ -1500,27 +2003,24 @@ def build_gui(collector):
             self.lbl_status = styled_label("", "muted")
             self.lbl_status.set_margin_start(8)
             top.pack_start(self.lbl_status, False, False, 0)
-            self.btn_pause = Gtk.Button(label="Pausa")
-            self.btn_pause.connect("clicked", self.on_pause)
-            top.pack_end(self.btn_pause, False, False, 0)
-            self.interval_combo = Gtk.ComboBoxText()
-            for txt in ("2 s", "1 s", "5 s"):
-                self.interval_combo.append_text(txt)
-            self.interval_combo.set_active(0)
-            self.interval_combo.connect("changed", self.on_interval)
-            top.pack_end(self.interval_combo, False, False, 0)
-            top.pack_end(styled_label("Aggiorna ogni", "muted"), False, False, 0)
             header = Gtk.HeaderBar()
             header.set_show_close_button(True)
             header.set_title("Debian Ug")
+            try:
+                # niente icona extra nella HeaderBar: resta solo il logo accanto al titolo
+                header.set_decoration_layout(":minimize,maximize,close")
+            except Exception:
+                pass
             top.set_hexpand(True)
             header.set_custom_title(top)
             self.set_titlebar(header)
 
-            # --- schede: Processi / Dischi ---
+            # --- schede: Processi / Dischi / Info ---
             self.notebook = Gtk.Notebook()
             self.notebook.connect("switch-page", self.on_switch_page)
             main.pack_start(self.notebook, True, True, 0)
+            self._update_busy = False
+            self._update_info = None
 
             # ================= scheda Processi =================
             page_proc = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -1587,6 +2087,10 @@ def build_gui(collector):
             # ================= scheda Dischi =================
             page_disks = self.build_disks_page()
             self.notebook.append_page(page_disks, Gtk.Label(label="Dischi"))
+
+            # ================= scheda Info =================
+            page_info = self.build_info_page()
+            self.notebook.append_page(page_info, Gtk.Label(label="Info"))
 
         # ------------------------------------------------------------------
         def build_disks_page(self):
@@ -1715,19 +2219,24 @@ def build_gui(collector):
         def build_cpu_panel(self):
             panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             panel.set_name("panel")
-            panel.pack_start(styled_label("CPU", "title"), False, False, 0)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            left.pack_start(styled_label("CPU", "title"), False, False, 0)
             self.lbl_cpu = styled_label("CPU: n/d", "metric")
-            panel.pack_start(self.lbl_cpu, False, False, 0)
+            left.pack_start(self.lbl_cpu, False, False, 0)
             self.lbl_freq = styled_label("Freq: n/d MHz", "muted")
-            panel.pack_start(self.lbl_freq, False, False, 0)
+            left.pack_start(self.lbl_freq, False, False, 0)
             self.lbl_load = styled_label("Load: n/d", "muted")
-            panel.pack_start(self.lbl_load, False, False, 0)
+            left.pack_start(self.lbl_load, False, False, 0)
             self.lbl_temp = styled_label("Temp CPU: n/d C", "muted")
-            panel.pack_start(self.lbl_temp, False, False, 0)
-            # Grafico storico spostato nella zona Core: prima le barre, poi la linea.
-            panel.pack_start(styled_label("Core", "muted"), False, False, 0)
-            self.bar_cores = BarGraph([], max_bars=16)
-            panel.pack_start(self.bar_cores, False, False, 0)
+            left.pack_start(self.lbl_temp, False, False, 0)
+            row.pack_start(left, True, True, 0)
+            cores_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            cores_box.pack_start(styled_label("Core", "muted"), False, False, 0)
+            self.bar_cores = CoreSquares([], max_cores=16)
+            cores_box.pack_start(self.bar_cores, False, False, 0)
+            row.pack_end(cores_box, False, False, 0)
+            panel.pack_start(row, False, False, 0)
             self.spark_cpu = Sparkline([], max_points=60, color=ACCENT, height=100)
             panel.pack_start(self.spark_cpu, False, False, 0)
             return panel
@@ -1741,9 +2250,61 @@ def build_gui(collector):
             self.lbl_ram_tot = styled_label("Totale: n/d\nLibero: n/d", "value")
             self.lbl_ram_tot.set_line_wrap(True)
             panel.pack_start(self.lbl_ram_tot, False, False, 0)
-            self.spark_ram = Sparkline([], max_points=60, color=OK, height=118)
+            self.lbl_ram_freq = styled_label("Frequenza: n/d", "muted")
+            panel.pack_start(self.lbl_ram_freq, False, False, 0)
+            self.spark_ram = Sparkline([], max_points=60, color=OK, height=108)
             panel.pack_start(self.spark_ram, False, False, 0)
             return panel
+
+        def build_info_page(self):
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            outer.pack_start(scroll, True, True, 0)
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            page.set_border_width(12)
+            scroll.add(page)
+
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            card.set_name("panel")
+            card.pack_start(styled_label("Debian Ug", "apptitle"), False, False, 0)
+            self.lbl_info_ver = styled_label("Versione installata: %s" % installed_version(), "metric")
+            card.pack_start(self.lbl_info_ver, False, False, 0)
+            self.lbl_info_repo = styled_label("Repository: https://github.com/%s" % GITHUB_REPO, "value")
+            card.pack_start(self.lbl_info_repo, False, False, 0)
+            self.lbl_info_remote = styled_label("Versione su GitHub: controllo in corso...", "value")
+            card.pack_start(self.lbl_info_remote, False, False, 0)
+            self.lbl_info_status = styled_label("Stato aggiornamenti: n/d", "value")
+            self.lbl_info_status.set_line_wrap(True)
+            card.pack_start(self.lbl_info_status, False, False, 0)
+            page.pack_start(card, False, False, 0)
+
+            actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self.btn_check_upd = Gtk.Button(label="Controlla aggiornamenti")
+            self.btn_check_upd.connect("clicked", self.on_check_update)
+            actions.pack_start(self.btn_check_upd, False, False, 0)
+            self.btn_apply_upd = Gtk.Button(label="Aggiorna da GitHub")
+            self.btn_apply_upd.set_sensitive(False)
+            self.btn_apply_upd.connect("clicked", self.on_apply_update)
+            actions.pack_start(self.btn_apply_upd, False, False, 0)
+            page.pack_start(actions, False, False, 0)
+
+            note = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            note.set_name("panel")
+            note.pack_start(styled_label("Come funziona l'aggiornamento", "title"), False, False, 0)
+            txt = styled_label(
+                "La scheda Info legge la versione pubblicata su GitHub, senza token. "
+                "Se c'e' una versione nuova, Aggiorna da GitHub scarica lo zip pubblico, "
+                "fa un backup, installa i file nella home dell'utente e riavvia Debian Ug. "
+                "Non chiede sudo interattivo e non tocca i modelli.",
+                "muted")
+            txt.set_line_wrap(True)
+            note.pack_start(txt, False, False, 0)
+            self.lbl_info_msg = styled_label("", "value")
+            self.lbl_info_msg.set_line_wrap(True)
+            note.pack_start(self.lbl_info_msg, False, False, 0)
+            page.pack_start(note, False, False, 0)
+            return outer
 
         def build_gpu_panel(self):
             panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -1869,8 +2430,13 @@ def build_gui(collector):
                     col.set_sort_indicator(False)
 
         def show_page(self, name):
-            """Apre la scheda 'processi' oppure 'dischi'."""
-            self.notebook.set_current_page(1 if name == "dischi" else 0)
+            """Apre la scheda 'processi', 'dischi' oppure 'info'."""
+            if name == "dischi":
+                self.notebook.set_current_page(1)
+            elif name == "info":
+                self.notebook.set_current_page(2)
+            else:
+                self.notebook.set_current_page(0)
 
         def on_switch_page(self, notebook, page, page_num):
             # la scheda Dischi si aggiorna solo quando viene aperta
@@ -1878,6 +2444,92 @@ def build_gui(collector):
                 snap = self.collector.snapshot()
                 if snap:
                     self.refresh_disks_page(snap)
+            elif page_num == 2:
+                self.lbl_info_ver.set_text("Versione installata: %s" % installed_version())
+                if self._update_info is None and not self._update_busy:
+                    self.on_check_update(None)
+
+        def on_check_update(self, _btn):
+            if self._update_busy:
+                return
+            self._update_busy = True
+            self.btn_check_upd.set_sensitive(False)
+            self.btn_apply_upd.set_sensitive(False)
+            self.lbl_info_status.set_text("Stato aggiornamenti: controllo GitHub in corso...")
+            self.lbl_info_msg.set_text("")
+
+            def worker():
+                info = check_github_update()
+                GLib.idle_add(self._finish_check_update, info)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _finish_check_update(self, info):
+            self._update_busy = False
+            self._update_info = info
+            self.btn_check_upd.set_sensitive(True)
+            remote = info.get("remote") or "n/d"
+            self.lbl_info_remote.set_text("Versione su GitHub: %s" % remote)
+            self.lbl_info_status.set_text("Stato aggiornamenti: %s" % (info.get("message") or "n/d"))
+            self.btn_apply_upd.set_sensitive(bool(info.get("ok") and info.get("newer")))
+            if info.get("newer"):
+                self.lbl_info_msg.set_text(
+                    "E' disponibile un aggiornamento. L'installazione riavvia Debian Ug.")
+            return False
+
+        def on_apply_update(self, _btn):
+            info = self._update_info or {}
+            if self._update_busy:
+                return
+            if not info.get("newer"):
+                self.lbl_info_msg.set_text("Nessun aggiornamento da installare.")
+                return
+            dialog = Gtk.Dialog(title="Aggiorna Debian Ug", parent=self, modal=True)
+            dialog.add_button("Annulla", Gtk.ResponseType.CANCEL)
+            dialog.add_button("Aggiorna", Gtk.ResponseType.OK)
+            label = Gtk.Label()
+            label.set_markup(
+                "Scaricare e installare la versione <b>%s</b> da GitHub?\n\n"
+                "I file attuali vengono copiati in un backup nella home.\n"
+                "Al termine Debian Ug si riavvia da solo." % (info.get("remote") or "?"))
+            dialog.get_content_area().pack_start(label, False, False, 8)
+            dialog.show_all()
+            resp = dialog.run()
+            dialog.destroy()
+            if resp != Gtk.ResponseType.OK:
+                return
+            self._update_busy = True
+            self.btn_apply_upd.set_sensitive(False)
+            self.btn_check_upd.set_sensitive(False)
+            self.lbl_info_msg.set_text("Download e installazione in corso...")
+            def worker():
+                ok, msg = apply_available_update(info)
+                GLib.idle_add(self._finish_apply_update, ok, msg)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _finish_apply_update(self, ok, msg):
+            self._update_busy = False
+            self.btn_check_upd.set_sensitive(True)
+            self.lbl_info_msg.set_text(msg)
+            if ok:
+                self.lbl_info_status.set_text(
+                    "Stato aggiornamenti: installato. Riavvio di Debian Ug...")
+                self.btn_apply_upd.set_sensitive(False)
+                try:
+                    relaunch_debian_ug()
+                except Exception as exc:
+                    self.lbl_info_msg.set_text(
+                        (self.lbl_info_msg.get_text() or "") + " Riavvio non riuscito: %s" % exc)
+                    return False
+                app = self.get_application()
+                if app is not None:
+                    app.quit()
+                else:
+                    self.destroy()
+            else:
+                self.btn_apply_upd.set_sensitive(True)
+            return False
 
         def on_window_state(self, widget, event):
             # quando la finestra e' ridotta a icona non raccoglie dati
@@ -1898,19 +2550,6 @@ def build_gui(collector):
             if self.timer_id is not None:
                 GLib.source_remove(self.timer_id)
             self.timer_id = GLib.timeout_add(int(self.interval * 1000), self.on_tick)
-
-        def on_interval(self, combo):
-            txt = combo.get_active_text()
-            try:
-                self.interval = float(txt.split()[0])
-            except Exception:
-                self.interval = 2.0
-            self.schedule_timer()
-
-        def on_pause(self, btn):
-            self.paused = not self.paused
-            btn.set_label("Riprendi" if self.paused else "Pausa")
-            self.schedule_timer()
 
         def on_col_clicked(self, col, key):
             if self.sort_col == key:
@@ -2054,6 +2693,9 @@ def build_gui(collector):
             self.lbl_ram.set_text("Usata %.2f GiB" % data["ram_used_gib"])
             self.lbl_ram_tot.set_text("Totale %.2f GiB\nLibero %.2f GiB" % (
                 data["ram_total_gib"], data["ram_free_gib"]))
+            ram_freq = data.get("ram_freq_mts")
+            self.lbl_ram_freq.set_text("Frequenza: %s" % (
+                ("%d MT/s" % ram_freq) if ram_freq else "n/d"))
             if data["ram_pct"] is not None:
                 self.spark_ram.append(data["ram_pct"])
             # GPU
@@ -2230,6 +2872,15 @@ def main():
     if "--dump" in sys.argv:
         Collector().dump()
         return 0
+    if "--check-update" in sys.argv:
+        info = check_github_update()
+        print("Versione installata: %s" % info.get("local"))
+        print("Versione GitHub: %s" % (info.get("remote") or "n/d"))
+        print("Fonte: %s" % (info.get("source") or "n/d"))
+        print("Aggiornamento disponibile: %s" % ("si" if info.get("newer") else "no"))
+        print("Stato: %s" % (info.get("message") or "n/d"))
+        print("Repository: https://github.com/%s" % GITHUB_REPO)
+        return 0 if info.get("ok") else 1
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk, Gio, GLib
@@ -2255,18 +2906,26 @@ def main():
         def do_command_line(self, command_line):
             args = command_line.get_arguments()
             vuole_dischi = "--dischi" in args or "--disk" in args
+            vuole_info = "--info" in args
             sort_key = None
             if "--sort" in args:
                 idx = args.index("--sort")
                 if idx + 1 < len(args):
                     sort_key = args[idx + 1].strip().lower()
             if self.win is None:
-                self._pagina_iniziale = "dischi" if vuole_dischi else "processi"
+                if vuole_info:
+                    self._pagina_iniziale = "info"
+                elif vuole_dischi:
+                    self._pagina_iniziale = "dischi"
+                else:
+                    self._pagina_iniziale = "processi"
                 self._sort_iniziale = sort_key
                 self._massimizza = "--massimizza" in args
             self.activate()
             if self.win is not None:
-                if vuole_dischi:
+                if vuole_info:
+                    self.win.show_page("info")
+                elif vuole_dischi:
                     self.win.show_page("dischi")
                 if sort_key:
                     self.win.set_sort(sort_key)

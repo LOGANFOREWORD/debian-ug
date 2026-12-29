@@ -16,6 +16,7 @@ if [ "$(id -u)" -eq 0 ]; then
   rm -f "$PREFIX/bin/debian-ug"
   rm -rf "$PREFIX/lib/debian-ug"
   rm -f "$PREFIX/share/applications/debian-ug.desktop"
+  rm -f "$PREFIX/lib/debian-ug/VERSION"
   remove_icons "$PREFIX"
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true
@@ -23,13 +24,14 @@ if [ "$(id -u)" -eq 0 ]; then
   echo "Debian Ug rimosso da $PREFIX"
 else
   rm -f "$HOME/bin/debian-ug"
+  rm -f "$HOME/bin/VERSION"
   rm -f "$HOME/.local/share/applications/debian-ug.desktop"
   rm -f "$HOME/Desktop/Debian-Ug.desktop"
   rm -rf "$HOME/.local/lib/debian-ug"
   remove_icons "$HOME/.local"
   # La copia live ~/bin/k16-taskmanager.py resta, salvo --purge-live
   if [ "${1:-}" = "--purge-live" ]; then
-    rm -f "$HOME/bin/k16-taskmanager.py" "$HOME/bin/debian-ug.png"
+    rm -f "$HOME/bin/k16-taskmanager.py" "$HOME/bin/debian-ug.png" "$HOME/bin/VERSION"
     echo "Rimossa anche la copia live in $HOME/bin"
   else
     echo "Copia live $HOME/bin/k16-taskmanager.py lasciata al suo posto."

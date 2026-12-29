@@ -3,7 +3,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-VERSION="${VERSION:-1.1.0}"
+if [ -z "${VERSION:-}" ] && [ -f "$ROOT/VERSION" ]; then
+  VERSION="$(tr -d ' \r\n' < "$ROOT/VERSION")"
+fi
+VERSION="${VERSION:-1.2.0}"
 PKG="debian-ug_${VERSION}_all"
 STAGE="${TMPDIR:-/tmp}/debian-ug-deb-build"
 OUT="$ROOT/dist"
@@ -18,8 +21,13 @@ mkdir -p "$STAGE/$PKG/DEBIAN" \
   "$OUT"
 
 install -m 0755 "$ROOT/k16-taskmanager.py" "$STAGE/$PKG/usr/lib/debian-ug/k16-taskmanager.py"
+printf '%s\n' "$VERSION" > "$STAGE/$PKG/usr/lib/debian-ug/VERSION"
+chmod 0644 "$STAGE/$PKG/usr/lib/debian-ug/VERSION"
 if [ -f "$ROOT/debian-ug.png" ]; then
   install -m 0644 "$ROOT/debian-ug.png" "$STAGE/$PKG/usr/lib/debian-ug/debian-ug.png"
+fi
+if [ -f "$ROOT/install.sh" ]; then
+  install -m 0755 "$ROOT/install.sh" "$STAGE/$PKG/usr/lib/debian-ug/install.sh"
 fi
 
 for size in 16 24 32 48 64 128 256 512; do
@@ -79,6 +87,7 @@ Maintainer: Logan <logan@localhost>
 Description: Task manager leggero per Debian
  Monitor di CPU, RAM, GPU, VRAM, GTT, dischi e processi.
  Un solo file Python, GTK 3, lettura diretta di /proc e /sys.
+ Scheda Info con versione e aggiornamenti da GitHub.
 EOF
 
 cat > "$STAGE/$PKG/DEBIAN/postinst" <<'EOF'

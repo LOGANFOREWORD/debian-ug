@@ -8,6 +8,11 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP_PY="$ROOT/k16-taskmanager.py"
 ICON_PNG="$ROOT/debian-ug.png"
 DESKTOP_SRC="$ROOT/debian-ug.desktop"
+VERSION_FILE="$ROOT/VERSION"
+APP_VERSION="1.2.0"
+if [ -f "$VERSION_FILE" ]; then
+  APP_VERSION="$(tr -d ' \r\n' < "$VERSION_FILE")"
+fi
 
 if [ ! -f "$APP_PY" ]; then
   echo "Manca k16-taskmanager.py nella cartella $ROOT" >&2
@@ -91,8 +96,13 @@ if [ "$(id -u)" -eq 0 ]; then
   mkdir -p "$PREFIX/lib/debian-ug" "$PREFIX/bin"
   cp -f "$APP_PY" "$PREFIX/lib/debian-ug/k16-taskmanager.py"
   chmod 0755 "$PREFIX/lib/debian-ug/k16-taskmanager.py"
+  printf '%s\n' "$APP_VERSION" > "$PREFIX/lib/debian-ug/VERSION"
   if [ -f "$ICON_PNG" ]; then
     cp -f "$ICON_PNG" "$PREFIX/lib/debian-ug/debian-ug.png"
+  fi
+  if [ -f "$ROOT/install.sh" ]; then
+    cp -f "$ROOT/install.sh" "$PREFIX/lib/debian-ug/install.sh"
+    chmod 0755 "$PREFIX/lib/debian-ug/install.sh"
   fi
   cat > "$PREFIX/bin/debian-ug" <<EOF
 #!/bin/sh
@@ -106,8 +116,9 @@ EOF
   if need_cmd gtk-update-icon-cache; then
     gtk-update-icon-cache -f "$PREFIX/share/icons/hicolor" >/dev/null 2>&1 || true
   fi
-  echo "Debian Ug installato in $PREFIX"
+  echo "Debian Ug $APP_VERSION installato in $PREFIX"
   echo "Avvio: debian-ug"
+  echo "Aggiornamenti: scheda Info, oppure https://github.com/LOGANFOREWORD/debian-ug"
 else
   PREFIX="${PREFIX:-$HOME/.local}"
   mkdir -p "$HOME/bin" "$PREFIX"
@@ -117,6 +128,7 @@ else
   mkdir -p "$BK"
   [ -f "$HOME/bin/k16-taskmanager.py" ] && cp -a "$HOME/bin/k16-taskmanager.py" "$BK/"
   [ -f "$HOME/bin/debian-ug.png" ] && cp -a "$HOME/bin/debian-ug.png" "$BK/"
+  [ -f "$HOME/bin/VERSION" ] && cp -a "$HOME/bin/VERSION" "$BK/"
   [ -f "$HOME/.local/share/applications/debian-ug.desktop" ] && cp -a "$HOME/.local/share/applications/debian-ug.desktop" "$BK/"
 
   install_icons "$PREFIX"
@@ -125,6 +137,12 @@ else
   chmod 0755 "$PREFIX/lib/debian-ug/k16-taskmanager.py"
   cp -f "$APP_PY" "$HOME/bin/k16-taskmanager.py"
   chmod 0755 "$HOME/bin/k16-taskmanager.py"
+  printf '%s\n' "$APP_VERSION" > "$PREFIX/lib/debian-ug/VERSION"
+  printf '%s\n' "$APP_VERSION" > "$HOME/bin/VERSION"
+  if [ -f "$ROOT/install.sh" ]; then
+    cp -f "$ROOT/install.sh" "$PREFIX/lib/debian-ug/install.sh"
+    chmod 0755 "$PREFIX/lib/debian-ug/install.sh"
+  fi
   if [ -f "$ICON_PNG" ]; then
     cp -f "$ICON_PNG" "$PREFIX/lib/debian-ug/debian-ug.png"
     cp -f "$ICON_PNG" "$HOME/bin/debian-ug.png"
@@ -147,8 +165,9 @@ EOF
   if need_cmd gtk-update-icon-cache; then
     gtk-update-icon-cache -f "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
   fi
-  echo "Debian Ug installato per l'utente $USER"
+  echo "Debian Ug $APP_VERSION installato per l'utente $USER"
   echo "Backup: $BK"
   echo "Avvio: $HOME/bin/debian-ug"
   echo "Menu: Applicazioni -> Sistema -> Debian Ug"
+  echo "Aggiornamenti: scheda Info, repository https://github.com/LOGANFOREWORD/debian-ug"
 fi
