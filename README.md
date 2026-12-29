@@ -48,7 +48,7 @@ Sulla macchina di prova (mini PC con Ryzen 7 7735HS e Radeon 680M) la finestra a
 
 ## Peso sull'hardware
 
-Misure prese sul processo `python3 k16-taskmanager.py` a finestra aperta, scheda Processi, intervallo 2 s. Campione CPU: 8,01 secondi a riposo. Orario di Roma: 29 dicembre 2026, 19:25 CET.
+Misure prese sul processo `python3 k16-taskmanager.py` a finestra aperta, scheda Processi, intervallo 2 s. Campione CPU: 8,01 secondi a riposo. Orario di Roma: 29 dicembre 2026, 20:25 CET.
 
 | Voce | Valore misurato |
 |---|---|
