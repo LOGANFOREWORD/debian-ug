@@ -213,10 +213,12 @@ def check_github_update():
     except Exception as exc:
         result["message"] = "GitHub release: %s" % exc
 
-    # 2) file VERSION sul ramo main
+    # 2) file VERSION sul ramo main. Il parametro evita una 404 rimasta in cache CDN.
     if not result["ok"]:
         try:
-            raw, _hdrs, _st = _http_get(GITHUB_RAW_VERSION, timeout=10, max_bytes=4096)
+            raw, _hdrs, _st = _http_get(
+                GITHUB_RAW_VERSION + "?t=%d" % int(time.time()),
+                timeout=10, max_bytes=4096)
             remote = raw.decode("utf-8", "replace").strip().split()[0]
             if parse_version(remote):
                 result["remote"] = remote
@@ -231,7 +233,9 @@ def check_github_update():
     # 3) APP_VERSION nel file principale del ramo main
     if not result["ok"]:
         try:
-            raw, _hdrs, _st = _http_get(GITHUB_RAW_PY, timeout=12, max_bytes=512 * 1024)
+            raw, _hdrs, _st = _http_get(
+                GITHUB_RAW_PY + "?t=%d" % int(time.time()),
+                timeout=12, max_bytes=512 * 1024)
             body = raw.decode("utf-8", "replace")
             m = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', body, re.M)
             remote = m.group(1) if m else ""
@@ -2446,7 +2450,8 @@ def build_gui(collector):
                     self.refresh_disks_page(snap)
             elif page_num == 2:
                 self.lbl_info_ver.set_text("Versione installata: %s" % installed_version())
-                if self._update_info is None and not self._update_busy:
+                stale = self._update_info is None or not self._update_info.get("ok")
+                if stale and not self._update_busy:
                     self.on_check_update(None)
 
         def on_check_update(self, _btn):
@@ -2927,6 +2932,8 @@ def main():
                     self.win.show_page("info")
                 elif vuole_dischi:
                     self.win.show_page("dischi")
+                else:
+                    self.win.show_page("processi")
                 if sort_key:
                     self.win.set_sort(sort_key)
                 if "--massimizza" in args:
