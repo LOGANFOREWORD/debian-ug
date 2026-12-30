@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 - 30 dicembre 2026
+
+- La parte alta della scheda CPU usa lo stesso sfondo delle schede RAM, GPU, GTT e DISCO. Non c'e' piu' un rettangolo piu' scuro dietro percentuale, frequenza, load, temperatura e quadratini.
+- Ripristinati i quadratini dei core come nella 1.2.0: un quadratino per ogni CPU logica, griglia 4x4 sul K16, colorati in base al carico e senza riquadro intorno.
+
 ## 1.3.0 - 30 dicembre 2026
 
 - Tolta la fascia contrastata dell'intestazione tabella processi (PID, Nome, Utente, CPU %, RAM, GPU %, VRAM, GTT). L'intestazione usa lo stesso sfondo delle righe, testo e freccia di ordinamento restano leggibili.

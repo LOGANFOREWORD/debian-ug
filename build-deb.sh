@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 if [ -z "${VERSION:-}" ] && [ -f "$ROOT/VERSION" ]; then
   VERSION="$(tr -d ' \r\n' < "$ROOT/VERSION")"
 fi
-VERSION="${VERSION:-1.3.0}"
+VERSION="${VERSION:-1.3.1}"
 PKG="debian-ug_${VERSION}_all"
 STAGE="${TMPDIR:-/tmp}/debian-ug-deb-build"
 OUT="$ROOT/dist"

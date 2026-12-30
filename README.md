@@ -2,7 +2,7 @@
 
 ![Banner Debian Ug](assets/banner.png)
 
-**Debian Ug 1.3.0** è un task manager e monitor di sistema leggero per **Debian 13**. Mostra CPU, RAM, GPU, VRAM, GTT, dischi, processi e la scheda Info in un'unica finestra, in italiano.
+**Debian Ug 1.3.1** è un task manager e monitor di sistema leggero per **Debian 13**. Mostra CPU, RAM, GPU, VRAM, GTT, dischi, processi e la scheda Info in un'unica finestra, in italiano.
 
 È un solo file Python con interfaccia GTK 3. Legge `/proc` e `/sys` direttamente. Non usa `psutil` e non apre dispositivi DRM propri.
 
@@ -40,7 +40,7 @@ Icona grande:
 - **Un solo logo** nella finestra, nella barra del titolo.
 - **Istanza unica**: un secondo avvio riporta in primo piano la finestra già aperta. `--dischi` apre la scheda Dischi, `--info` apre la scheda Info.
 - **Aggiornamento automatico** ogni 2 secondi, senza controlli di pausa o intervallo in barra.
-- **Tema blu notte**, vicino ai colori dell'icona. L'intestazione della tabella processi e i quadratini dei core non hanno più un riquadro contrastato.
+- **Tema blu notte**, vicino ai colori dell'icona. L'intestazione della tabella processi non ha una fascia contrastata. La scheda CPU ha lo stesso sfondo delle altre schede e mostra un quadratino per ogni core.
 
 ## Peso del processo
 
@@ -114,7 +114,7 @@ sudo ./install.sh --system
 Oppure con il pacchetto `.deb` della release:
 
 ```bash
-sudo apt install ./debian-ug_1.3.0_all.deb
+sudo apt install ./debian-ug_1.3.1_all.deb
 ```
 
 Avvio:

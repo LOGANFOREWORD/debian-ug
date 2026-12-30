@@ -130,7 +130,7 @@ read_version() {
   if [ -f "$root/VERSION" ]; then
     tr -d ' \r\n' < "$root/VERSION"
   else
-    echo "1.3.0"
+    echo "1.3.1"
   fi
 }
 
