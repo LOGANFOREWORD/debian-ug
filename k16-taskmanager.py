@@ -37,7 +37,7 @@ import urllib.error
 import urllib.request
 
 APP_NAME = "Debian Ug"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 GITHUB_REPO = "LOGANFOREWORD/debian-ug"
 GITHUB_API = "https://api.github.com/repos/" + GITHUB_REPO
 GITHUB_RAW_VERSION = "https://raw.githubusercontent.com/%s/main/VERSION" % GITHUB_REPO
@@ -1215,19 +1215,21 @@ class Collector:
                 di = idle - pidle
                 if d > 0:
                     cpu_pct_total = (d - di) / float(d) * 100.0
-            # per core
-            for name in stat:
-                if name == "cpu":
-                    continue
+            # per core: un valore per ogni CPU logica, anche al primo campione
+            core_names = [name for name in stat if name != "cpu" and name.startswith("cpu")]
+            core_names.sort(key=lambda name: int(name[3:]) if name[3:].isdigit() else 0)
+            for name in core_names:
                 c = stat[name]
                 p = self._prev_stat.get(name)
+                pct = 0.0
                 if c and p and len(c) >= 4 and len(p) >= 4:
                     idle = c[3] + (c[4] if len(c) > 4 else 0)
                     pidle = p[3] + (p[4] if len(p) > 4 else 0)
                     d = sum(c) - sum(p)
                     di = idle - pidle
                     if d > 0:
-                        core_pcts.append((d - di) / float(d) * 100.0)
+                        pct = (d - di) / float(d) * 100.0
+                core_pcts.append(pct)
             self._prev_stat = {k: list(v) for k, v in stat.items()}
 
         # --- Frequenza attuale (media dei core) ---
@@ -1854,9 +1856,12 @@ def build_gui(collector):
         """Quadratini piccoli dei core CPU, da mettere a destra del riquadro."""
         def __init__(self, values, max_cores=16):
             super().__init__()
-            self.values = values
+            self.values = list(values or [])
             self.max_cores = max_cores
+            # Stessa misura della 1.2.0: griglia 4x4 dei core, senza riquadro.
             self.set_size_request(78, 78)
+            self.set_hexpand(False)
+            self.set_vexpand(False)
             self.get_style_context().add_class("coregrid")
             self.connect("draw", self.on_draw)
 
@@ -1877,12 +1882,13 @@ def build_gui(collector):
             ox = max(0.0, (w - grid_w) / 2.0)
             oy = max(0.0, (h - grid_h) / 2.0)
             cr.save()
+            # niente rettangolo di sfondo: solo i quadratini dei core
             for i, v in enumerate(vals):
                 r = i // cols
                 c = i % cols
                 x = ox + c * (side + gap)
                 y = oy + r * (side + gap)
-                cr.set_source_rgba(1, 1, 1, 0.08)
+                cr.set_source_rgba(1, 1, 1, 0.10)
                 cr.rectangle(x, y, side, side)
                 cr.fill()
                 fill = max(0.0, min(100.0, v)) / 100.0
@@ -1892,19 +1898,19 @@ def build_gui(collector):
                     col = (0.95, 0.75, 0.35)
                 else:
                     col = ACCENT
-                if fill > 0:
-                    fh = max(1.0, side * fill)
-                    cr.set_source_rgba(col[0], col[1], col[2], 0.95)
-                    cr.rectangle(x, y + side - fh, side, fh)
-                    cr.fill()
-                cr.set_source_rgba(0.35, 0.48, 0.64, 0.9)
+                # anche a carico basso il quadratino resta visibile e colorato
+                fh = max(2.0, side * fill) if fill > 0 else max(2.0, side * 0.18)
+                cr.set_source_rgba(col[0], col[1], col[2], 0.95)
+                cr.rectangle(x, y + side - fh, side, fh)
+                cr.fill()
+                cr.set_source_rgba(0.45, 0.62, 0.82, 0.95)
                 cr.set_line_width(1.0)
                 cr.rectangle(x + 0.5, y + 0.5, side - 1.0, side - 1.0)
                 cr.stroke()
             cr.restore()
 
         def set_values(self, values):
-            vals = list(values)
+            vals = list(values or [])
             if vals == self.values:
                 return
             self.values = vals
@@ -2075,10 +2081,15 @@ def build_gui(collector):
             # CSS tema blu notte, vicino ai colori dell'icona (#101622 / #121c2a / #3a465c)
             css = """
             * { font-family: "Sans", sans-serif; }
-            window, dialog, box, grid, notebook, notebook stack,
+            window, dialog, notebook, notebook stack,
             scrolledwindow, viewport, undershoot, overshoot {
                 background-image: none;
                 background-color: #101622;
+                color: #e8eef6;
+            }
+            box, grid {
+                background-image: none;
+                background-color: transparent;
                 color: #e8eef6;
             }
             headerbar {
@@ -2168,9 +2179,9 @@ def build_gui(collector):
                 border-bottom: 1px solid #24364c;
                 border-right: 1px solid #1a2a3c;
             }
-            .coregrid, drawingarea.coregrid {
+            drawingarea, .coregrid, drawingarea.coregrid {
                 background-image: none;
-                background-color: #162233;
+                background-color: transparent;
             }
             notebook { background-color: #101622; background-image: none; }
             notebook header, notebook header.top, notebook > header, notebook tabs {
@@ -2458,6 +2469,7 @@ def build_gui(collector):
             left.pack_start(self.lbl_temp, False, False, 0)
             row.pack_start(left, True, True, 0)
             cores_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            cores_box.set_name("cores-box")
             cores_box.pack_start(styled_label("Core", "muted"), False, False, 0)
             self.bar_cores = CoreSquares([], max_cores=16)
             cores_box.pack_start(self.bar_cores, False, False, 0)
