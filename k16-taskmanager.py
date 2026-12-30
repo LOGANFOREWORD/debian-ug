@@ -37,7 +37,7 @@ import urllib.error
 import urllib.request
 
 APP_NAME = "Debian Ug"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 GITHUB_REPO = "LOGANFOREWORD/debian-ug"
 GITHUB_API = "https://api.github.com/repos/" + GITHUB_REPO
 GITHUB_RAW_VERSION = "https://raw.githubusercontent.com/%s/main/VERSION" % GITHUB_REPO
@@ -75,6 +75,35 @@ def _read(path):
         return None
 
 
+def _read_bytes(path, limit=65536):
+    """Legge pochi KiB da un file di /proc o /sys. None se non leggibile."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        chunks = []
+        remaining = limit
+        while remaining > 0:
+            buf = os.read(fd, remaining if remaining < 8192 else 8192)
+            if not buf:
+                break
+            chunks.append(buf)
+            remaining -= len(buf)
+        return b"".join(chunks)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _read_text_fast(path, limit=65536):
+    raw = _read_bytes(path, limit=limit)
+    if raw is None:
+        return None
+    return raw.decode("utf-8", "replace")
+
+
 def _read_int(path):
     """Legge un intero da un file. Ritorna None se assente/non leggibile."""
     txt = _read(path)
@@ -108,8 +137,8 @@ def installed_version():
     home = os.path.expanduser("~")
     for path in (
         os.path.join(here, "VERSION"),
-        os.path.join(home, "bin", "VERSION"),
         os.path.join(home, ".local", "lib", "debian-ug", "VERSION"),
+        os.path.join(home, "bin", "VERSION"),
         "/usr/lib/debian-ug/VERSION",
         "/usr/local/lib/debian-ug/VERSION",
     ):
@@ -466,7 +495,9 @@ def apply_available_update(info):
 def relaunch_debian_ug():
     """Riavvia Debian Ug dopo un aggiornamento, sul DISPLAY corrente."""
     home = os.path.expanduser("~")
-    target = os.path.join(home, "bin", "k16-taskmanager.py")
+    target = os.path.join(home, ".local", "lib", "debian-ug", "k16-taskmanager.py")
+    if not os.path.isfile(target):
+        target = os.path.join(home, "bin", "k16-taskmanager.py")
     if not os.path.isfile(target):
         target = os.path.abspath(__file__)
     env = os.environ.copy()
@@ -952,6 +983,22 @@ def _drm_ns(text):
         return 0
 
 
+def pid_has_dri(pid):
+    """True se il processo ha almeno un fd verso /dev/dri/."""
+    fd_base = os.path.join(PROC, str(pid), "fd")
+    try:
+        with os.scandir(fd_base) as entries:
+            for ent in entries:
+                try:
+                    if os.readlink(ent.path).startswith("/dev/dri/"):
+                        return True
+                except OSError:
+                    continue
+    except OSError:
+        return False
+    return False
+
+
 def parse_fdinfo(pid):
     """Ritorna (vram_bytes, gtt_bytes, engine_ns, clients) per un PID.
 
@@ -971,7 +1018,7 @@ def parse_fdinfo(pid):
                 continue
         except Exception:
             continue
-        txt = _read(os.path.join(fd_dir, fd))
+        txt = _read_text_fast(os.path.join(fd_dir, fd), limit=8192)
         if txt is None or "drm-" not in txt:
             continue
         info = {}
@@ -1018,7 +1065,8 @@ class Collector:
 
     def __init__(self):
         self.drm_base = find_drm_device()
-        self.cpu_temp, self.gpu_temp, self.gpu_power = find_hwmon()
+        self._hwmon = self._discover_hwmon()
+        self.cpu_temp, self.gpu_temp, self.gpu_power = self._read_hwmon()
         # stato incrementale
         self._prev_stat = {}          # contatori cpu precedente
         self._prev_proc_cpu = {}       # contatori cpu per processo precedente
@@ -1042,6 +1090,24 @@ class Collector:
         self._last_procs = []
         self._last_snapshot = None
         self._ram_freq_mts = read_ram_frequency_mts()
+        self._cpu_freq_paths = self._discover_cpu_freq_paths()
+        self._block_names = set()
+        self._block_names_at = 0.0
+        self._storage_cache = None
+        self._storage_key = None
+        self._tick = 0
+        self._drm_pids = set()
+        self._drm_checked = {}
+        self._clk_tck = 100
+        try:
+            self._clk_tck = os.sysconf("SC_CLK_TCK") or 100
+        except Exception:
+            self._clk_tck = 100
+        self._page_size = 4096
+        try:
+            self._page_size = os.sysconf("SC_PAGESIZE") or 4096
+        except Exception:
+            self._page_size = 4096
 
     def _count_cores(self):
         try:
@@ -1060,12 +1126,77 @@ class Collector:
         except Exception:
             return 1
 
+    def _discover_cpu_freq_paths(self):
+        paths = []
+        try:
+            for cdir in sorted(glob.glob(SYS + "/devices/system/cpu/cpu[0-9]*")):
+                path = os.path.join(cdir, "cpufreq", "scaling_cur_freq")
+                if os.path.exists(path):
+                    paths.append(path)
+        except Exception:
+            pass
+        return paths
+
+    def _discover_hwmon(self):
+        found = {"cpu_temp": None, "gpu_temp": None, "gpu_power": None}
+        try:
+            hwmons = sorted(glob.glob(HWMON_GLOB))
+        except Exception:
+            return found
+        for hw in hwmons:
+            name = _read(os.path.join(hw, "name"))
+            if name is None:
+                continue
+            name = name.strip()
+            if name == "k10temp" and found["cpu_temp"] is None:
+                found["cpu_temp"] = os.path.join(hw, "temp1_input")
+            elif name == "amdgpu":
+                if found["gpu_temp"] is None:
+                    found["gpu_temp"] = os.path.join(hw, "temp1_input")
+                if found["gpu_power"] is None:
+                    avg = os.path.join(hw, "power1_average")
+                    inp = os.path.join(hw, "power1_input")
+                    found["gpu_power"] = avg if os.path.exists(avg) else inp
+        return found
+
+    def _read_hwmon(self):
+        cpu_temp = gpu_temp = gpu_power = None
+        path = self._hwmon.get("cpu_temp")
+        if path:
+            t = _read_int(path)
+            if t is not None:
+                cpu_temp = t / 1000.0
+        path = self._hwmon.get("gpu_temp")
+        if path:
+            t = _read_int(path)
+            if t is not None:
+                gpu_temp = t / 1000.0
+        path = self._hwmon.get("gpu_power")
+        if path:
+            p = _read_int(path)
+            if p is not None:
+                gpu_power = p / 1e6
+        if cpu_temp is None and gpu_temp is None and gpu_power is None:
+            return find_hwmon()
+        return cpu_temp, gpu_temp, gpu_power
+
+    def _block_name_set(self, now):
+        if self._block_names and (now - self._block_names_at) < 30.0:
+            return self._block_names
+        try:
+            self._block_names = set(os.listdir(SYS + "/block"))
+        except OSError:
+            self._block_names = set()
+        self._block_names_at = now
+        return self._block_names
+
     # ------------------------------------------------------------------
     def update(self):
         """Esegue una raccolta completa. Ritorna il dict snapshot."""
-        now = time.time()
+        now = time.monotonic()
         dt = max(0.001, now - self._last_time) if self._last_time else 1.0
         self._last_time = now
+        self._tick += 1
 
         # --- CPU totale e per core ---
         stat = parse_stat()
@@ -1103,8 +1234,10 @@ class Collector:
         freq_mhz = None
         cur_freqs = []
         try:
-            for cdir in glob.glob(SYS + "/devices/system/cpu/cpu[0-9]*"):
-                f = _read_int(os.path.join(cdir, "cpufreq", "scaling_cur_freq"))
+            if not self._cpu_freq_paths:
+                self._cpu_freq_paths = self._discover_cpu_freq_paths()
+            for path in self._cpu_freq_paths:
+                f = _read_int(path)
                 if f is not None:
                     cur_freqs.append(f / 1000.0)  # kHz -> MHz
         except Exception:
@@ -1124,11 +1257,13 @@ class Collector:
                 except ValueError:
                     pass
 
-        # --- Temperatura CPU (k10temp) ---
-        cpu_temp = self.cpu_temp
-        if cpu_temp is None:
-            cpu_temp, self.gpu_temp, self.gpu_power = find_hwmon()
-            self.cpu_temp = cpu_temp
+        # --- Temperatura CPU / GPU: percorsi hwmon gia' risolti ---
+        cpu_temp, gpu_temp_live, gpu_power_live = self._read_hwmon()
+        self.cpu_temp = cpu_temp
+        if gpu_temp_live is not None:
+            self.gpu_temp = gpu_temp_live
+        if gpu_power_live is not None:
+            self.gpu_power = gpu_power_live
 
         # --- RAM / Swap ---
         meminfo = parse_meminfo()
@@ -1153,8 +1288,9 @@ class Collector:
         mclk = parse_pp_dpm(self.drm_base, "pp_dpm_mclk") if self.drm_base else None
         gpu_temp = self.gpu_temp
         gpu_power = self.gpu_power
-        if gpu_temp is None or gpu_power is None:
-            cpu_temp, gpu_temp, gpu_power = find_hwmon()
+        if (gpu_temp is None or gpu_power is None) and self.drm_base:
+            self._hwmon = self._discover_hwmon()
+            cpu_temp, gpu_temp, gpu_power = self._read_hwmon()
             self.cpu_temp = cpu_temp
             self.gpu_temp = gpu_temp
             self.gpu_power = gpu_power
@@ -1171,8 +1307,12 @@ class Collector:
         disco_sistema = next((d for d in dischi if d["mount"] == "/"), None)
         if disco_sistema is None and dischi:
             disco_sistema = dischi[0]
-        info_dischi = storage_info(dischi)
-        ds = parse_diskstats()
+        storage_key = tuple((d["device"], d["mount"]) for d in dischi)
+        if self._storage_cache is None or storage_key != self._storage_key:
+            self._storage_cache = storage_info(dischi)
+            self._storage_key = storage_key
+        info_dischi = self._storage_cache
+        ds = self._parse_diskstats_cached(now)
         letti_bps = scritti_bps = 0.0
         if self._prev_diskstats and dt > 0:
             for name, (rb, wb) in ds.items():
@@ -1184,7 +1324,7 @@ class Collector:
 
         # --- Uptime ---
         uptime = None
-        up_txt = _read(PROC + "/uptime")
+        up_txt = _read_text_fast(PROC + "/uptime", limit=128)
         if up_txt:
             try:
                 uptime = float(up_txt.split()[0])
@@ -1229,6 +1369,23 @@ class Collector:
         self._last_snapshot = snap
         return snap
 
+    def _parse_diskstats_cached(self, now):
+        nomi = self._block_name_set(now)
+        res = {}
+        txt = _read_text_fast(PROC + "/diskstats") or ""
+        for line in txt.splitlines():
+            parts = line.split()
+            if len(parts) < 14:
+                continue
+            name = parts[2]
+            if nomi and name not in nomi:
+                continue
+            try:
+                res[name] = (int(parts[5]) * 512, int(parts[9]) * 512)
+            except ValueError:
+                continue
+        return res
+
     # ------------------------------------------------------------------
     def _collect_processes(self, dt):
         """Raccoglie i dati dei processi (CPU%, RAM, VRAM, GTT, GPU%)."""
@@ -1241,15 +1398,14 @@ class Collector:
             pids = [d for d in os.listdir(PROC) if d.isdigit()]
         except Exception:
             pids = []
-        page = 4096
-        try:
-            clk = os.sysconf("SC_CLK_TCK")
-        except Exception:
-            clk = 100
+        page = self._page_size
+        clk = self._clk_tck
+        alive = set(pids)
+        drm_recheck = 5
         for pid in pids:
             pdir = os.path.join(PROC, pid)
             try:
-                stat_txt = _read(os.path.join(pdir, "stat"))
+                stat_txt = _read_text_fast(os.path.join(pdir, "stat"), limit=2048)
                 if not stat_txt:
                     continue
                 lp = stat_txt.find("(")
@@ -1258,7 +1414,8 @@ class Collector:
                     continue
                 name = stat_txt[lp + 1:rp]
                 parts = stat_txt[rp + 2:].split()
-                # dopo ')': parts[0]=stato ... utime=campo 14 -> parts[11], stime=campo 15 -> parts[12]
+                # dopo ')': parts[0]=stato ... utime=parts[11], stime=parts[12],
+                # threads=parts[17], rss pagine=parts[21]
                 state_code = parts[0] if parts else "?"
                 cpu_j = 0
                 try:
@@ -1271,28 +1428,22 @@ class Collector:
                 if prev is not None and cpu_j >= prev:
                     cpu_pct = (cpu_j - prev) / float(clk) / dt * 100.0
                 rss_bytes = 0
-                statm_txt = _read(os.path.join(pdir, "statm"))
-                if statm_txt:
-                    try:
-                        rss_bytes = int(statm_txt.split()[1]) * page
-                    except Exception:
-                        pass
-                uid = self._pid_uid.get(pid)
                 threads = 0
-                status_txt = _read(os.path.join(pdir, "status")) or ""
-                for line in status_txt.splitlines():
-                    if line.startswith("Threads:"):
-                        try:
-                            threads = int(line.split()[1])
-                        except (ValueError, IndexError):
-                            pass
-                    elif uid is None and line.startswith("Uid:"):
-                        try:
-                            uid = int(line.split()[1])
-                        except (ValueError, IndexError):
-                            pass
-                if uid is not None and pid not in self._pid_uid:
-                    self._pid_uid[pid] = uid
+                try:
+                    if len(parts) > 21:
+                        rss_bytes = int(parts[21]) * page
+                    if len(parts) > 17:
+                        threads = int(parts[17])
+                except Exception:
+                    pass
+                uid = self._pid_uid.get(pid)
+                if uid is None:
+                    try:
+                        uid = os.stat(pdir).st_uid
+                    except OSError:
+                        uid = None
+                    if uid is not None:
+                        self._pid_uid[pid] = uid
                 user = "?"
                 if uid is not None:
                     user = self._users.get(uid)
@@ -1302,7 +1453,23 @@ class Collector:
                         except Exception:
                             user = str(uid)
                         self._users[uid] = user
-                vram, gtt, eng_ns, _clients = parse_fdinfo(pid)
+                vram = 0
+                gtt = 0
+                eng_ns = None
+                need_drm = False
+                if pid in self._drm_pids:
+                    need_drm = True
+                else:
+                    last = self._drm_checked.get(pid)
+                    if last is None or (self._tick - last) >= drm_recheck:
+                        if pid_has_dri(pid):
+                            self._drm_pids.add(pid)
+                            need_drm = True
+                        self._drm_checked[pid] = self._tick
+                if need_drm:
+                    vram, gtt, eng_ns, _clients = parse_fdinfo(pid)
+                    if vram == 0 and gtt == 0 and eng_ns is None and not pid_has_dri(pid):
+                        self._drm_pids.discard(pid)
                 gpu_pct = 0.0
                 prev_ns = prev_gpu.get(pid)
                 if eng_ns is not None:
@@ -1325,8 +1492,10 @@ class Collector:
                 continue
         self._prev_proc_cpu = cur_cpu
         if len(self._pid_uid) > 2 * len(pids) + 64:
-            alive = set(pids)
             self._pid_uid = {k: v for k, v in self._pid_uid.items() if k in alive}
+        if len(self._drm_checked) > 2 * len(pids) + 64:
+            self._drm_checked = {k: v for k, v in self._drm_checked.items() if k in alive}
+            self._drm_pids = {k for k in self._drm_pids if k in alive}
         self._prev_gpu_ns = cur_gpu
         return procs
 
@@ -1425,11 +1594,16 @@ def find_icon_path():
     home = os.path.expanduser("~")
     candidates = [
         os.path.join(here, "debian-ug.png"),
+        os.path.join(home, ".local", "lib", "debian-ug", "debian-ug.png"),
         os.path.join(home, "bin", "debian-ug.png"),
         os.path.join(home, ".local", "share", "icons", "hicolor",
                      "256x256", "apps", "debian-ug.png"),
         os.path.join(home, ".local", "share", "pixmaps", "debian-ug.png"),
+        "/usr/lib/debian-ug/debian-ug.png",
+        "/usr/local/lib/debian-ug/debian-ug.png",
+        "/usr/share/pixmaps/debian-ug.png",
         "/usr/local/share/pixmaps/debian-ug.png",
+        "/usr/share/icons/hicolor/256x256/apps/debian-ug.png",
     ]
     for path in candidates:
         if os.path.isfile(path):
@@ -1437,8 +1611,14 @@ def find_icon_path():
     return None
 
 
+_ICON_PIXBUFS = None
+
+
 def load_icon_pixbufs():
     """Carica le icone Debian Ug nelle misure utili a titolo e pannello."""
+    global _ICON_PIXBUFS
+    if _ICON_PIXBUFS is not None:
+        return _ICON_PIXBUFS
     try:
         import gi
         gi.require_version("GdkPixbuf", "2.0")
@@ -1447,14 +1627,24 @@ def load_icon_pixbufs():
         return []
     home = os.path.expanduser("~")
     pixbufs = []
+    search_roots = (
+        os.path.join(home, ".local", "share", "icons", "hicolor"),
+        "/usr/share/icons/hicolor",
+        "/usr/local/share/icons/hicolor",
+    )
     for size in (16, 24, 32, 48, 64, 128, 256):
-        path = os.path.join(home, ".local", "share", "icons", "hicolor",
-                            "%dx%d" % (size, size), "apps", "debian-ug.png")
-        if os.path.isfile(path):
-            try:
-                pixbufs.append(GdkPixbuf.Pixbuf.new_from_file(path))
-            except Exception:
-                pass
+        loaded = False
+        for root in search_roots:
+            path = os.path.join(root, "%dx%d" % (size, size), "apps", "debian-ug.png")
+            if os.path.isfile(path):
+                try:
+                    pixbufs.append(GdkPixbuf.Pixbuf.new_from_file(path))
+                    loaded = True
+                    break
+                except Exception:
+                    pass
+        if loaded:
+            continue
     if not pixbufs:
         path = find_icon_path()
         if path:
@@ -1462,6 +1652,7 @@ def load_icon_pixbufs():
                 pixbufs.append(GdkPixbuf.Pixbuf.new_from_file(path))
             except Exception:
                 pass
+    _ICON_PIXBUFS = pixbufs
     return pixbufs
 
 
@@ -1666,6 +1857,7 @@ def build_gui(collector):
             self.values = values
             self.max_cores = max_cores
             self.set_size_request(78, 78)
+            self.get_style_context().add_class("coregrid")
             self.connect("draw", self.on_draw)
 
         def on_draw(self, area, cr):
@@ -1712,7 +1904,10 @@ def build_gui(collector):
             cr.restore()
 
         def set_values(self, values):
-            self.values = list(values)
+            vals = list(values)
+            if vals == self.values:
+                return
+            self.values = vals
             self.queue_draw()
 
     class MultiLineChart(Gtk.DrawingArea):
@@ -1939,16 +2134,43 @@ def build_gui(collector):
                 padding: 6px 8px;
                 font-size: 11pt;
             }
-            treeview { background-color: #0e1724; color: #e8eef6; font-size: 11.5pt; }
-            treeview:selected { background-color: #1d4f86; color: #ffffff; }
-            treeview header button {
+            treeview, treeview.view, .view {
+                background-color: #0e1724;
+                color: #e8eef6;
+                font-size: 11.5pt;
+            }
+            treeview:selected, treeview.view:selected, .view:selected {
+                background-color: #1d4f86;
+                color: #ffffff;
+            }
+            scrolledwindow, scrolledwindow viewport {
+                background-color: #0e1724;
+            }
+            treeview header,
+            treeview header button,
+            treeview header button:hover,
+            treeview header button:active,
+            treeview header button:checked,
+            .view header button,
+            .view header button:hover {
                 background-image: none;
-                background-color: #162233;
+                background-color: #0e1724;
                 color: #c5d7ea;
                 font-size: 10.5pt;
                 font-weight: bold;
                 padding: 6px 8px;
                 border: none;
+                border-radius: 0;
+                box-shadow: none;
+                outline: none;
+            }
+            treeview header button {
+                border-bottom: 1px solid #24364c;
+                border-right: 1px solid #1a2a3c;
+            }
+            .coregrid, drawingarea.coregrid {
+                background-image: none;
+                background-color: #162233;
             }
             notebook { background-color: #101622; background-image: none; }
             notebook header, notebook header.top, notebook > header, notebook tabs {
@@ -2444,7 +2666,10 @@ def build_gui(collector):
 
         def on_switch_page(self, notebook, page, page_num):
             # la scheda Dischi si aggiorna solo quando viene aperta
-            if page_num == 1:
+            if page_num == 0:
+                if hasattr(self, "lbl_count") and hasattr(self, "store"):
+                    self.refresh_table()
+            elif page_num == 1:
                 snap = self.collector.snapshot()
                 if snap:
                     self.refresh_disks_page(snap)
@@ -2679,79 +2904,84 @@ def build_gui(collector):
                 self.update_ui(data)
             return True  # continua il timer
 
+        def _set_label(self, widget, text):
+            if widget.get_text() != text:
+                widget.set_text(text)
+
         def update_ui(self, data):
             # stato in alto
-            self.lbl_status.set_text("Aggiornato alle %s  -  acceso da %s" % (
+            self._set_label(self.lbl_status, "Aggiornato alle %s  -  acceso da %s" % (
                 time.strftime("%H:%M:%S"), _fmt_uptime(data.get("uptime"))))
             # CPU
             cpu = data["cpu_pct"]
-            self.lbl_cpu.set_text("%s" % _fmt_pct(cpu))
-            self.lbl_freq.set_text("Freq: %s MHz" % ("%.0f" % data["freq_mhz"] if data["freq_mhz"] else "n/d"))
+            self._set_label(self.lbl_cpu, "%s" % _fmt_pct(cpu))
+            self._set_label(self.lbl_freq, "Freq: %s MHz" % ("%.0f" % data["freq_mhz"] if data["freq_mhz"] else "n/d"))
             la = data["loadavg"]
-            self.lbl_load.set_text("Load: %s" % (", ".join("%.2f" % l for l in la) if la else "n/d"))
+            self._set_label(self.lbl_load, "Load: %s" % (", ".join("%.2f" % l for l in la) if la else "n/d"))
             ct = data["cpu_temp"]
-            self.lbl_temp.set_text("Temp CPU: %s C" % ("%.1f" % ct if ct is not None else "n/d"))
+            self._set_label(self.lbl_temp, "Temp CPU: %s C" % ("%.1f" % ct if ct is not None else "n/d"))
             if cpu is not None:
                 self.spark_cpu.append(cpu)
             self.bar_cores.set_values(data["core_pcts"])
             # RAM: usata / totale / libero
-            self.lbl_ram.set_text("Usata %.2f GiB" % data["ram_used_gib"])
-            self.lbl_ram_tot.set_text("Totale %.2f GiB\nLibero %.2f GiB" % (
+            self._set_label(self.lbl_ram, "Usata %.2f GiB" % data["ram_used_gib"])
+            self._set_label(self.lbl_ram_tot, "Totale %.2f GiB\nLibero %.2f GiB" % (
                 data["ram_total_gib"], data["ram_free_gib"]))
             ram_freq = data.get("ram_freq_mts")
-            self.lbl_ram_freq.set_text("Frequenza: %s" % (
+            self._set_label(self.lbl_ram_freq, "Frequenza: %s" % (
                 ("%d MT/s" % ram_freq) if ram_freq else "n/d"))
             if data["ram_pct"] is not None:
                 self.spark_ram.append(data["ram_pct"])
             # GPU
-            self.lbl_gpu.set_text("%s" % _fmt_pct(data["gpu_busy"]))
-            self.lbl_clocks.set_text("SCLK/MCLK: %s / %s MHz" % (
+            self._set_label(self.lbl_gpu, "%s" % _fmt_pct(data["gpu_busy"]))
+            self._set_label(self.lbl_clocks, "SCLK/MCLK: %s / %s MHz" % (
                 "%.0f" % data["sclk"] if data["sclk"] else "n/d",
                 "%.0f" % data["mclk"] if data["mclk"] else "n/d"))
             gt = data["gpu_temp"]
-            self.lbl_gtemp.set_text("Temp GPU: %s C" % ("%.1f" % gt if gt is not None else "n/d"))
+            self._set_label(self.lbl_gtemp, "Temp GPU: %s C" % ("%.1f" % gt if gt is not None else "n/d"))
             gp = data["gpu_power"]
-            self.lbl_power.set_text("Potenza: %s W" % ("%.2f" % gp if gp is not None else "n/d"))
+            self._set_label(self.lbl_power, "Potenza: %s W" % ("%.2f" % gp if gp is not None else "n/d"))
             vu = data["vram_used"]; vt = data["vram_total"]
             gu = data["gtt_used"]; gt = data["gtt_total"]
             if vu is not None and vt:
-                self.lbl_vram.set_text("Usata %s\nTotale %s\nLibero %s" % (
+                self._set_label(self.lbl_vram, "Usata %s\nTotale %s\nLibero %s" % (
                     _fmt_bytes(vu), _fmt_bytes(vt), _fmt_bytes(vt - vu)))
                 self.spark_vram.append(vu / float(vt) * 100.0)
             else:
-                self.lbl_vram.set_text("Usata: n/d\nTotale: n/d\nLibero: n/d")
+                self._set_label(self.lbl_vram, "Usata: n/d\nTotale: n/d\nLibero: n/d")
             if gu is not None and gt:
-                self.lbl_gtt.set_text("Usata %s" % _fmt_bytes(gu))
-                self.lbl_gtt_mem.set_text("Totale %s\nLibero %s" % (
+                self._set_label(self.lbl_gtt, "Usata %s" % _fmt_bytes(gu))
+                self._set_label(self.lbl_gtt_mem, "Totale %s\nLibero %s" % (
                     _fmt_bytes(gt), _fmt_bytes(gt - gu)))
                 self.spark_gtt.append(gu / float(gt) * 100.0)
             else:
-                self.lbl_gtt.set_text("Usata: n/d")
-                self.lbl_gtt_mem.set_text("Totale: n/d\nLibero: n/d")
+                self._set_label(self.lbl_gtt, "Usata: n/d")
+                self._set_label(self.lbl_gtt_mem, "Totale: n/d\nLibero: n/d")
             rd = data.get("root_disk")
             if rd:
-                self.lbl_disk_short.set_text("%s usato" % _fmt_pct(rd["pct"]))
-                self.lbl_disk_cap.set_text("Usato %s\nTotale %s\nLibero %s" % (
+                self._set_label(self.lbl_disk_short, "%s usato" % _fmt_pct(rd["pct"]))
+                self._set_label(self.lbl_disk_cap, "Usato %s\nTotale %s\nLibero %s" % (
                     _fmt_cap(rd["used"]), _fmt_cap(rd["total"]), _fmt_cap(rd["free"])))
                 self.bar_disk_root.set_pct(rd["pct"])
                 self.spark_disk.append(rd["pct"])
             else:
-                self.lbl_disk_short.set_text("n/d")
-                self.lbl_disk_cap.set_text("Usato / Totale / Libero: n/d")
+                self._set_label(self.lbl_disk_short, "n/d")
+                self._set_label(self.lbl_disk_cap, "Usato / Totale / Libero: n/d")
                 self.bar_disk_root.set_pct(0.0)
             letti = float(data.get("disk_read_bps", 0.0))
             scritti = float(data.get("disk_write_bps", 0.0))
-            self.lbl_disk_io.set_text("Lettura %s\nScrittura %s" % (
+            self._set_label(self.lbl_disk_io, "Lettura %s\nScrittura %s" % (
                 _fmt_rate(letti), _fmt_rate(scritti)))
             self._push(self.history_read, letti)
             self._push(self.history_write, scritti)
             if rd:
                 self._push(self.history_free, rd["free"] / 1e9)
-            # la scheda Dischi si ridisegna solo se e' visibile
-            if self.notebook.get_current_page() == 1:
+            # le schede non visibili non si ridisegnano
+            page = self.notebook.get_current_page()
+            if page == 1:
                 self.refresh_disks_page(data)
-            # tabella processi
-            self.refresh_table()
+            elif page == 0:
+                self.refresh_table()
 
         def refresh_table(self):
             """Ricostruisce la tabella dei processi filtrata e ordinata."""
@@ -2773,9 +3003,9 @@ def build_gui(collector):
             else:
                 procs = list(procs)
             if ft:
-                self.lbl_count.set_text("%d di %d processi" % (len(procs), len(tutti)))
+                self._set_label(self.lbl_count, "%d di %d processi" % (len(procs), len(tutti)))
             else:
-                self.lbl_count.set_text("%d processi" % len(tutti))
+                self._set_label(self.lbl_count, "%d processi" % len(tutti))
             # ordinamento
             key = self.sort_col
             desc = self.sort_desc
@@ -2826,7 +3056,10 @@ def build_gui(collector):
                     it = store.append(r)
                     if sel_pid is not None and r[0] == sel_pid:
                         sel.select_iter(it)
-            self.on_selection_changed(self.proc_tree.get_selection())
+            sel = self.proc_tree.get_selection()
+            model, sit = sel.get_selected()
+            if sit is not None:
+                self.on_selection_changed(sel)
 
         # ------------------------------------------------------------------
         def on_kill(self, btn):

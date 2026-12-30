@@ -14,3 +14,4 @@ Categories=System;Monitor;
 Keywords=taskmanager;cpu;ram;gpu;vram;gtt;dischi;processi;
 StartupNotify=true
 StartupWMClass=debian-ug
+DBusActivatable=false

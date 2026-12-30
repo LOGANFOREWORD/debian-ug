@@ -5,5 +5,9 @@ tmp-shots/
 _k16_*
 make_media.py
 dist/*.deb
-!dist/debian-ug_1.2.0_all.deb
+dist/*.tar.gz
+dist/SHA256SUMS
+dist/install.sh
+dist/uninstall.sh
+!dist/debian-ug_1.3.0_all.deb
 *.xwd

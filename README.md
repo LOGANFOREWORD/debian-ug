@@ -2,7 +2,7 @@
 
 ![Banner Debian Ug](assets/banner.png)
 
-**Debian Ug 1.2.0** è un task manager e monitor di sistema leggero per **Debian 13**. Mostra CPU, RAM, GPU, VRAM, GTT, dischi, processi e la scheda Info in un'unica finestra, in italiano.
+**Debian Ug 1.3.0** è un task manager e monitor di sistema leggero per **Debian 13**. Mostra CPU, RAM, GPU, VRAM, GTT, dischi, processi e la scheda Info in un'unica finestra, in italiano.
 
 È un solo file Python con interfaccia GTK 3. Legge `/proc` e `/sys` direttamente. Non usa `psutil` e non apre dispositivi DRM propri.
 
@@ -40,21 +40,19 @@ Icona grande:
 - **Un solo logo** nella finestra, nella barra del titolo.
 - **Istanza unica**: un secondo avvio riporta in primo piano la finestra già aperta. `--dischi` apre la scheda Dischi, `--info` apre la scheda Info.
 - **Aggiornamento automatico** ogni 2 secondi, senza controlli di pausa o intervallo in barra.
-- **Tema blu notte**, vicino ai colori dell'icona.
+- **Tema blu notte**, vicino ai colori dell'icona. L'intestazione della tabella processi e i quadratini dei core non hanno più un riquadro contrastato.
 
 ## Peso del processo
 
-Misure prese solo sul processo `python3 k16-taskmanager.py`, finestra aperta, scheda Processi, intervallo 2 s. Campione CPU: 8,000 secondi a riposo. Orario di Roma: 29 dicembre 2026, 20:07 CET.
+Misure sul processo `python3 k16-taskmanager.py`, finestra aperta, scheda Processi, intervallo 2 s. Campione CPU: 8,000 secondi a riposo. Ambiente di misura: sessione Xvfb, stesso metodo prima e dopo la 1.3.0.
 
-| Voce | Valore misurato |
-|---|---|
-| RSS / RAM del processo | 80 708 KiB (78,8 MiB) |
-| Thread | 5 |
-| CPU media a riposo (8,000 s) | 3,500 % |
-| VRAM propria | 0 B |
-| GTT propria | 0 B |
+| Voce | 1.2.0 | 1.3.0 |
+|---|---|---|
+| RSS / RAM del processo | 70 404 KiB (68,8 MiB) | 71 316 KiB (69,6 MiB) |
+| Thread | 6 | 5 |
+| CPU media a riposo (8,000 s) | 1,375 % | 0,375 % |
 
-Debian Ug resta sotto gli 80 MiB di RSS, usa pochi punti percentuali di un core a riposo e non occupa VRAM né GTT.
+La 1.3.0 usa circa un quarto della CPU a riposo della 1.2.0. L'RSS resta sotto i 70 MiB.
 
 ## Requisiti
 
@@ -62,7 +60,7 @@ Debian Ug resta sotto gli 80 MiB di RSS, usa pochi punti percentuali di un core 
 |---|---|
 | Sistema | Debian 13 (trixie). Riferimento di prova: Debian 13.8 |
 | Python | 3.9 o superiore. Riferimento di prova: Python 3.13.5 |
-| Pacchetti | `python3`, `python3-gi`, `gir1.2-gtk-3.0`, `python3-cairo` |
+| Pacchetti | `python3`, `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0`, `python3-cairo` |
 | Librerie | GTK 3.24, PyGObject, Cairo |
 | RAM | almeno 128 MiB liberi per l'applicazione |
 | Disco | almeno 2 MiB per programma, icona e launcher |
@@ -71,40 +69,61 @@ Debian Ug resta sotto gli 80 MiB di RSS, usa pochi punti percentuali di un core 
 
 I valori GPU, VRAM e GTT compaiono quando il driver espone i nodi corrispondenti. Se un nodo manca, il riquadro mostra `n/d`. La frequenza RAM compare solo se il sistema la rende leggibile; altrimenti il riquadro mostra `n/d`.
 
-## Installazione su Debian / Linux
+## Installazione sul K16
 
-Dalla cartella del progetto:
+Un comando, senza clonare il repository:
 
 ```bash
-chmod +x install.sh uninstall.sh build-deb.sh
+curl -fsSL https://github.com/LOGANFOREWORD/debian-ug/releases/latest/download/install.sh | bash
+```
+
+Poi avvia `~/.local/bin/debian-ug` oppure **Applicazioni → Sistema → Debian Ug**.
+
+Lo stesso installer, dalla cartella del progetto:
+
+```bash
+chmod +x install.sh uninstall.sh build-deb.sh pack-release.sh
 ./install.sh
 ```
 
-Senza privilegi di root, `install.sh` installa per l'utente corrente:
+Senza privilegi di root, `install.sh` installa o aggiorna l'utente corrente:
 
-- `~/bin/debian-ug`
-- `~/bin/k16-taskmanager.py`
-- `~/bin/VERSION`
-- copia in `~/.local/lib/debian-ug/` usata anche dall'aggiornamento GitHub
-- icona in `~/.local/share/icons/hicolor/`
+- `~/.local/bin/debian-ug`
+- `~/.local/lib/debian-ug/` (programma, versione, icona)
+- copia di compatibilità in `~/bin/` usata anche dall'aggiornamento GitHub
+- icone in `~/.local/share/icons/hicolor/`
 - launcher `~/.local/share/applications/debian-ug.desktop`
+
+Rilanciare `./install.sh` aggiorna i file sopra l'installazione già presente.
 
 Se i pacchetti GTK mancano, installali prima:
 
 ```bash
 sudo apt update
-sudo apt install python3 python3-gi gir1.2-gtk-3.0 python3-cairo
+sudo apt install python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-cairo
 ```
 
-Come root, `install.sh` copia i file in `/usr/local`.
+L'installer utente non chiede sudo e non usa `sudo -n`.
 
-Avvio dopo l'installazione utente:
+Installazione di sistema, da root:
 
 ```bash
-~/bin/debian-ug
-~/bin/debian-ug --dischi
-~/bin/debian-ug --info
-~/bin/debian-ug --check-update
+sudo ./install.sh --system
+```
+
+Oppure con il pacchetto `.deb` della release:
+
+```bash
+sudo apt install ./debian-ug_1.3.0_all.deb
+```
+
+Avvio:
+
+```bash
+debian-ug
+debian-ug --dischi
+debian-ug --info
+debian-ug --check-update
 ```
 
 Oppure dal menu **Applicazioni → Sistema → Debian Ug**.
@@ -115,24 +134,11 @@ Costruzione:
 
 ```bash
 ./build-deb.sh
+./pack-release.sh
 ```
 
-Installazione:
-
-```bash
-sudo apt install ./dist/debian-ug_1.2.0_all.deb
-```
-
-Il pacchetto e' anche allegato alla release GitHub:
+Il pacchetto e gli altri file della release sono su:
 `https://github.com/LOGANFOREWORD/debian-ug/releases`
-
-Avvio:
-
-```bash
-debian-ug
-debian-ug --dischi
-debian-ug --info
-```
 
 ## Disinstallazione
 
@@ -142,10 +148,16 @@ Installazione utente:
 ./uninstall.sh
 ```
 
-Per togliere anche la copia in `~/bin`:
+Per togliere anche la copia legacy in `~/bin`:
 
 ```bash
 ./uninstall.sh --purge-live
+```
+
+Oppure:
+
+```bash
+./install.sh --uninstall --purge-live
 ```
 
 Pacchetto `.deb`:
@@ -154,10 +166,10 @@ Pacchetto `.deb`:
 sudo apt remove debian-ug
 ```
 
-Installazione di sistema fatta da root con `install.sh`:
+Installazione di sistema:
 
 ```bash
-sudo ./uninstall.sh
+sudo ./install.sh --system --uninstall
 ```
 
 ## Avvio dal codice sorgente
@@ -179,12 +191,13 @@ python3 k16-taskmanager.py --check-update
 |---|---|
 | `k16-taskmanager.py` | Applicazione completa |
 | `VERSION` | Versione pubblicata, letta dalla scheda Info |
+| `CHANGELOG.md` | Novità delle versioni |
 | `debian-ug.png` | Icona usata dalla finestra |
 | `debian-ug.desktop` | Voce di menu / launcher |
-| `install.sh` | Installer Debian/Linux |
+| `install.sh` | Installer Debian/Linux, anche in un comando |
 | `uninstall.sh` | Disinstallazione |
 | `build-deb.sh` | Costruisce il pacchetto `.deb` |
-| `dist/debian-ug_1.2.0_all.deb` | Pacchetto Debian 1.2.0 |
+| `pack-release.sh` | Costruisce `.deb`, tarball e SHA256SUMS |
 | `assets/` | Icone 16–512 px e banner |
 | `media/` | Screenshot e GIF della sola finestra |
 

@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 if [ -z "${VERSION:-}" ] && [ -f "$ROOT/VERSION" ]; then
   VERSION="$(tr -d ' \r\n' < "$ROOT/VERSION")"
 fi
-VERSION="${VERSION:-1.2.0}"
+VERSION="${VERSION:-1.3.0}"
 PKG="debian-ug_${VERSION}_all"
 STAGE="${TMPDIR:-/tmp}/debian-ug-deb-build"
 OUT="$ROOT/dist"
@@ -28,6 +28,9 @@ if [ -f "$ROOT/debian-ug.png" ]; then
 fi
 if [ -f "$ROOT/install.sh" ]; then
   install -m 0755 "$ROOT/install.sh" "$STAGE/$PKG/usr/lib/debian-ug/install.sh"
+fi
+if [ -f "$ROOT/uninstall.sh" ]; then
+  install -m 0755 "$ROOT/uninstall.sh" "$STAGE/$PKG/usr/lib/debian-ug/uninstall.sh"
 fi
 
 for size in 16 24 32 48 64 128 256 512; do
@@ -67,6 +70,7 @@ Categories=System;Monitor;
 Keywords=taskmanager;cpu;ram;gpu;vram;gtt;dischi;processi;
 StartupNotify=true
 StartupWMClass=debian-ug
+DBusActivatable=false
 EOF
 
 install -m 0644 "$ROOT/README.md" "$STAGE/$PKG/usr/share/doc/debian-ug/README.md"
@@ -82,7 +86,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: all
-Depends: python3 (>= 3.9), python3-gi, gir1.2-gtk-3.0, python3-cairo
+Depends: python3 (>= 3.9), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, python3-cairo
 Maintainer: Logan <logan@localhost>
 Description: Task manager leggero per Debian
  Monitor di CPU, RAM, GPU, VRAM, GTT, dischi e processi.
