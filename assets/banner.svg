@@ -3,8 +3,8 @@
   <rect width="1600" height="500" fill="#0b1220"/>
   <rect width="10" height="500" fill="#A80030"/>
   <image xlink:href="debian-ug-512.png" x="48" y="156" width="188" height="188"/>
-  <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">Debian Ug</text>
-  <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">A lightweight task manager for Debian 13 (Xfce)</text>
+  <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">DEBIAN UG</text>
+  <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">Per Debian 13 Xfce</text>
   <rect x="270.0" y="252.0" width="55.9" height="32.0" rx="8" fill="#1a2b44"/>
   <text x="281.0" y="274.0" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#d5e4f5">CPU</text>
   <rect x="335.9" y="252.0" width="59.4" height="32.0" rx="8" fill="#1a2b44"/>
@@ -19,6 +19,6 @@
   <text x="628.7" y="274.0" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#d5e4f5">Disks</text>
   <rect x="692.8" y="252.0" width="52.3" height="32.0" rx="8" fill="#1a2b44"/>
   <text x="703.8" y="274.0" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#d5e4f5">Info</text>
-  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">GTK 3, /proc and /sys, midnight-blue theme, v1.3.3</text>
+  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">v1.3.3</text>
   <image xlink:href="../media/screenshot-processi.png" x="998" y="50" width="562" height="400"/>
 </svg>

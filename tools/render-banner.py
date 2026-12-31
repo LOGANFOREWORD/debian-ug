@@ -34,8 +34,8 @@ def main():
     icon = Image.open(ICON).convert("RGBA").resize((188, 188), Image.Resampling.LANCZOS)
     canvas.paste(icon, (48, 156), icon)
 
-    draw.text((268, 128), "Debian Ug", font=font(FONT_B, 56), fill="#f4f7fb")
-    draw.text((270, 200), "A lightweight task manager for Debian 13 (Xfce)", font=font(FONT, 24), fill="#7ddecf")
+    draw.text((268, 128), "DEBIAN UG", font=font(FONT_B, 56), fill="#f4f7fb")
+    draw.text((270, 200), "Per Debian 13 Xfce", font=font(FONT, 24), fill="#7ddecf")
 
     x = 270
     y = 252
@@ -51,7 +51,7 @@ def main():
 
     draw.text(
         (270, 308),
-        "GTK 3, /proc and /sys, midnight-blue theme, v1.3.3",
+        "v1.3.3",
         font=font(FONT, 20),
         fill="#9bb0c7",
     )
@@ -83,10 +83,10 @@ def main():
   <rect width="{W}" height="{H}" fill="#0b1220"/>
   <rect width="10" height="{H}" fill="#A80030"/>
   <image xlink:href="debian-ug-512.png" x="48" y="156" width="188" height="188"/>
-  <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">Debian Ug</text>
-  <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">A lightweight task manager for Debian 13 (Xfce)</text>
+  <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">DEBIAN UG</text>
+  <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">Per Debian 13 Xfce</text>
 {chr(10).join(chip_svg)}
-  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">GTK 3, /proc and /sys, midnight-blue theme, v1.3.3</text>
+  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">v1.3.3</text>
   <image xlink:href="../media/screenshot-processi.png" x="{sx}" y="{sy}" width="{shot.size[0]}" height="{shot.size[1]}"/>
 </svg>
 '''

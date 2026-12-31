@@ -292,7 +292,7 @@ def encode(scene, fps, dest, kind):
     if kind == "mp4":
         cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium", "-movflags", "+faststart", dest]
     elif kind == "webp":
-        cmd += ["-c:v", "libwebp", "-lossless", "0", "-q:v", "64", "-loop", "0", "-an", dest]
+        cmd += ["-c:v", "libwebp", "-lossless", "0", "-q:v", "56", "-loop", "0", "-an", dest]
     else:
         raise SystemExit(kind)
     err_path = dest + ".ffmpeg.log"

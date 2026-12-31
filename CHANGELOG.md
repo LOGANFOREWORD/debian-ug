@@ -2,7 +2,7 @@
 
 ## 1.3.3 - 31 December 2026
 
-- Info tab rebuilt with aligned midnight-blue cards: version, Debian Ug CPU and RAM, updates, and how the update works. The footprint is read from `/proc/self` on the existing 2 second refresh, with no extra timer.
+- Info tab rebuilt with aligned midnight-blue cards that fill the window: version and icon, Debian Ug CPU and RAM with a 2 minute sparkline, updates, system details, how the update works, and credits. The footprint is read from `/proc/self` on the existing 2 second refresh, with no extra timer.
 - Installed icons use the official Debian Open Use swirl. The installer and the in-app update replace the hicolor icons and rebuild the icon cache, so an upgrade from 1.3.1 or 1.3.2 does not keep the old icon.
 - Version 1.3.3 in the Info tab, installer, banner and package.
 
