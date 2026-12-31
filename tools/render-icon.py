@@ -16,6 +16,8 @@ def render(svg, dest, size):
 
 
 def main():
+    # Rebuild masters from the official swirl before rasterising.
+    subprocess.check_call(["python3", os.path.join(ROOT, "tools", "build-icon-svg.py")])
     full = os.path.join(ICON_DIR, "debian-ug.svg")
     small = os.path.join(ICON_DIR, "debian-ug-small.svg")
     for size in SIZES:
