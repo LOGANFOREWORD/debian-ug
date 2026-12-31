@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="500" viewBox="0 0 1600 500">
   <rect width="1600" height="500" fill="#0b1220"/>
-  <rect width="10" height="500" fill="#e11d48"/>
+  <rect width="10" height="500" fill="#A80030"/>
   <image xlink:href="debian-ug-512.png" x="48" y="156" width="188" height="188"/>
   <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">Debian Ug</text>
   <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">A lightweight task manager for Debian 13 (Xfce)</text>

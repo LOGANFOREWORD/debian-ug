@@ -29,7 +29,7 @@ def rounded_paste(base, im, xy, radius):
 def main():
     canvas = Image.new("RGB", (W, H), "#0b1220")
     draw = ImageDraw.Draw(canvas)
-    draw.rectangle((0, 0, 10, H), fill="#e11d48")
+    draw.rectangle((0, 0, 10, H), fill="#A80030")
 
     icon = Image.open(ICON).convert("RGBA").resize((188, 188), Image.Resampling.LANCZOS)
     canvas.paste(icon, (48, 156), icon)
@@ -81,7 +81,7 @@ def main():
     svg = f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{W}" height="{H}" viewBox="0 0 {W} {H}">
   <rect width="{W}" height="{H}" fill="#0b1220"/>
-  <rect width="10" height="{H}" fill="#e11d48"/>
+  <rect width="10" height="{H}" fill="#A80030"/>
   <image xlink:href="debian-ug-512.png" x="48" y="156" width="188" height="188"/>
   <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">Debian Ug</text>
   <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">A lightweight task manager for Debian 13 (Xfce)</text>

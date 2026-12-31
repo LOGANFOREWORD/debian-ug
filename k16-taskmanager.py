@@ -1591,7 +1591,7 @@ def styled_label(text, css_class=None):
 
 
 def find_icon_path():
-    """Trova l'icona originale Debian Ug (monitor + spirale)."""
+    """Trova l'icona Debian Ug (monitor e swirl Debian)."""
     here = os.path.dirname(os.path.abspath(__file__))
     home = os.path.expanduser("~")
     candidates = [

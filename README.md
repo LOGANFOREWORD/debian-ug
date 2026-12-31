@@ -10,7 +10,7 @@ The interface is in Italian. This README is in English.
 
 Debian Ug is a single Python file. It reads `/proc` and `/sys` directly. It does not use `psutil` and it does not open DRM devices of its own.
 
-The icon is original artwork for this project: a system monitor joined to a swirl drawn for Debian Ug. It is not the official Debian logo.
+The icon shows a system monitor and the official Debian Open Use swirl. Debian Ug is not affiliated with the Debian project.
 
 ## What it is for
 
@@ -218,7 +218,7 @@ python3 tools/render-banner.py
 python3 tools/make-presentation.py
 ```
 
-The presentation script uses only the real screenshots and the real 10-second Processes capture in `media/source/`.
+The presentation script uses the real screenshots in `media/`, the icon and the banner. It renders 1920x1080 at 60 fps and 1280x720 at 30 fps from 2x masters.
 
 ## Files
 
@@ -246,6 +246,12 @@ The presentation script uses only the real screenshots and the real 10-second Pr
 - README rewritten in English, with real v1.3.1 screenshots from the mini PC and a presentation animation built from those captures.
 - Application behaviour and the Italian interface are unchanged.
 
+### Unreleased graphics, on this branch only
+
+- The icon badge uses the official Debian Open Use swirl, unmodified, in the source red `#A80030`.
+- The banner and the presentation opening and end card use that icon.
+- The presentation is rebuilt at 60 fps for MP4 and 30 fps for WebP, from 2x masters.
+
 ### 1.3.1 - 30 December 2026
 
 - The top of the CPU card uses the same background as the RAM, GPU, GTT and disk cards.
@@ -266,4 +272,14 @@ The presentation script uses only the real screenshots and the real 10-second Pr
 - The application interface is in Italian.
 - An X11 graphical session is required.
 - Updates are checked and installed from the **Info** tab, against `https://github.com/LOGANFOREWORD/debian-ug`.
-- The name **Debian Ug** is the application name. The swirl in the icon is original drawing, not the Debian trademark.
+- The name **Debian Ug** is the application name. Debian Ug is not affiliated with the Debian project.
+
+## Debian logo
+
+The swirl in the icon, banner and presentation is the Debian Open Use Logo, the swirl only, without the Debian wordmark.
+
+Debian Open Use Logo, Copyright (c) 1999 Software in the Public Interest, Inc. Released under the GNU Lesser General Public License, version 3 or later, and under Creative Commons Attribution-ShareAlike 3.0. Source: https://www.debian.org/logos/
+
+The vector paths in `assets/icon/debian-openlogo-nd.svg` are the official `openlogo-nd.svg` file. The icon places that swirl with a uniform scale and a translation only. Shape, proportions and the source fill `#A80030` are unchanged.
+
+Debian Ug is not affiliated with the Debian project.
