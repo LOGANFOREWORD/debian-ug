@@ -9,5 +9,5 @@ dist/*.tar.gz
 dist/SHA256SUMS
 dist/install.sh
 dist/uninstall.sh
-!dist/debian-ug_1.3.1_all.deb
+!dist/debian-ug_1.3.2_all.deb
 *.xwd

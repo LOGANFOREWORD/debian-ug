@@ -37,7 +37,7 @@ import urllib.error
 import urllib.request
 
 APP_NAME = "Debian Ug"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 GITHUB_REPO = "LOGANFOREWORD/debian-ug"
 GITHUB_API = "https://api.github.com/repos/" + GITHUB_REPO
 GITHUB_RAW_VERSION = "https://raw.githubusercontent.com/%s/main/VERSION" % GITHUB_REPO

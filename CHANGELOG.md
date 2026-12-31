@@ -1,19 +1,26 @@
 # Changelog
 
-## 1.3.1 - 30 dicembre 2026
+## 1.3.2 - 31 December 2026
 
-- La parte alta della scheda CPU usa lo stesso sfondo delle schede RAM, GPU, GTT e DISCO. Non c'e' piu' un rettangolo piu' scuro dietro percentuale, frequenza, load, temperatura e quadratini.
-- Ripristinati i quadratini dei core come nella 1.2.0: un quadratino per ogni CPU logica, griglia 4x4 sul K16, colorati in base al carico e senza riquadro intorno.
+- New icon: the swirl stays fully inside the rounded square, with smooth arcs and no clipped edges. Exported at 16, 24, 32, 48, 64, 128, 256 and 512 px.
+- New English banner for v1.3.2, using the new icon and a real Processes screenshot.
+- README rewritten in English, with real screenshots from the Debian 13 Xfce mini PC and a presentation animation built from those captures.
+- Application behaviour and the Italian interface are unchanged.
 
-## 1.3.0 - 30 dicembre 2026
+## 1.3.1 - 30 December 2026
 
-- Tolta la fascia contrastata dell'intestazione tabella processi (PID, Nome, Utente, CPU %, RAM, GPU %, VRAM, GTT). L'intestazione usa lo stesso sfondo delle righe, testo e freccia di ordinamento restano leggibili.
-- Tolto il riquadro contrastato intorno ai quadratini dei core nella scheda CPU. I quadratini restano.
-- I colori delle righe processo restano quelli della 1.2.0.
-- Raccolta piu' leggera: meno file `/proc` per processo, cache di hwmon, frequenze CPU, dischi e client DRM, icone caricate una sola volta, etichette e tabella aggiornate solo se cambiano o se la scheda e' visibile.
-- Installer rifatto: installazione utente senza sudo, aggiornamento sopra una installazione esistente, disinstallazione, pacchetto `.deb`, voce di menu e icona. Su Debian 13 serve anche `python3-gi-cairo` per i grafici. Un comando per il K16:
+- The top of the CPU card uses the same background as the RAM, GPU, GTT and disk cards. The darker rectangle behind the percentage, frequency, load, temperature and core squares is gone.
+- Core squares restored as in 1.2.0: one square per logical CPU, a 4x4 grid on the K16, coloured by load, with no box around them.
+
+## 1.3.0 - 30 December 2026
+
+- Removed the contrasting band on the process table header (PID, Name, User, CPU %, RAM, GPU %, VRAM, GTT).
+- Removed the contrasting box around the CPU core squares. The squares remain.
+- Process row colours stay as in 1.2.0.
+- Lighter collection: fewer `/proc` files per process, cached hwmon, CPU frequencies, disks and DRM clients, icons loaded once, labels and table updated only when they change or the tab is visible.
+- New installer: user install without sudo, update over an existing install, uninstall, `.deb` package, menu entry and icon. Debian 13 also needs `python3-gi-cairo` for the charts. One command:
   `curl -fsSL https://github.com/LOGANFOREWORD/debian-ug/releases/latest/download/install.sh | bash`
 
-## 1.2.0 - 29 dicembre 2026
+## 1.2.0 - 29 December 2026
 
-- Un solo logo, quadratini dei core, frequenza RAM, scheda Info con aggiornamenti da GitHub.
+- Single logo, core squares, RAM frequency, Info tab with GitHub updates.
