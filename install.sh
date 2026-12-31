@@ -130,7 +130,7 @@ read_version() {
   if [ -f "$root/VERSION" ]; then
     tr -d ' \r\n' < "$root/VERSION"
   else
-    echo "1.3.2"
+    echo "1.3.3"
   fi
 }
 
@@ -182,15 +182,76 @@ EOF
   chmod 0644 "$dest"
 }
 
+ensure_hicolor_index() {
+  local icons="$1"
+  mkdir -p "$icons"
+  if [ ! -f "$icons/index.theme" ]; then
+    cat > "$icons/index.theme" <<'EOF'
+[Icon Theme]
+Name=Hicolor
+Comment=Fallback icon theme
+Hidden=true
+Directories=16x16/apps,24x24/apps,32x32/apps,48x48/apps,64x64/apps,128x128/apps,256x256/apps,512x512/apps
+
+[16x16/apps]
+Size=16
+Context=Applications
+Type=Fixed
+
+[24x24/apps]
+Size=24
+Context=Applications
+Type=Fixed
+
+[32x32/apps]
+Size=32
+Context=Applications
+Type=Fixed
+
+[48x48/apps]
+Size=48
+Context=Applications
+Type=Fixed
+
+[64x64/apps]
+Size=64
+Context=Applications
+Type=Fixed
+
+[128x128/apps]
+Size=128
+Context=Applications
+Type=Fixed
+
+[256x256/apps]
+Size=256
+Context=Applications
+Type=Fixed
+
+[512x512/apps]
+Size=512
+Context=Applications
+Type=Fixed
+EOF
+  fi
+}
+
 refresh_desktop() {
   local apps="$1"
   local icons="$2"
   if need_cmd update-desktop-database; then
     update-desktop-database "$apps" >/dev/null 2>&1 || true
   fi
+  ensure_hicolor_index "$icons"
+  # Toglie la cache vecchia prima di ricostruirla, altrimenti il menu
+  # puo' continuare a mostrare l'icona della versione precedente.
+  rm -f "$icons/icon-theme.cache"
   if need_cmd gtk-update-icon-cache; then
-    gtk-update-icon-cache -f "$icons" >/dev/null 2>&1 || true
+    gtk-update-icon-cache -f -t "$icons" >/dev/null 2>&1 \
+      || gtk-update-icon-cache -f "$icons" >/dev/null 2>&1 \
+      || true
   fi
+  touch "$icons" >/dev/null 2>&1 || true
 }
 
 copy_app_files() {
@@ -202,10 +263,10 @@ copy_app_files() {
   chmod 0755 "$dest/k16-taskmanager.py"
   printf '%s\n' "$version" > "$dest/VERSION"
   chmod 0644 "$dest/VERSION"
-  if [ -f "$src/debian-ug.png" ]; then
-    cp -f "$src/debian-ug.png" "$dest/debian-ug.png"
-  elif [ -f "$src/assets/debian-ug-256.png" ]; then
+  if [ -f "$src/assets/debian-ug-256.png" ]; then
     cp -f "$src/assets/debian-ug-256.png" "$dest/debian-ug.png"
+  elif [ -f "$src/debian-ug.png" ]; then
+    cp -f "$src/debian-ug.png" "$dest/debian-ug.png"
   fi
   if [ -f "$src/install.sh" ]; then
     cp -f "$src/install.sh" "$dest/install.sh"

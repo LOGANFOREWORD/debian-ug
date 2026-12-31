@@ -4,7 +4,7 @@
 
 ![Debian Ug banner](assets/banner.png)
 
-**Debian Ug 1.3.2** is a very lightweight GTK 3 task manager for **Debian 13** on **Xfce**. It is built for a mini PC that runs local LLMs on an AMD APU (Radeon 680M). The window shows live CPU, RAM, GPU, VRAM and GTT, plus per-process GPU memory, so you can see how much VRAM, GTT and RAM a model server such as LM Studio or llama.cpp is using.
+**Debian Ug 1.3.3** is a very lightweight GTK 3 task manager for **Debian 13** on **Xfce**. It is built for a mini PC that runs local LLMs on an AMD APU (Radeon 680M). The window shows live CPU, RAM, GPU, VRAM and GTT, plus per-process GPU memory, so you can see how much VRAM, GTT and RAM a model server such as LM Studio or llama.cpp is using.
 
 The interface is in Italian. This README is in English.
 
@@ -53,7 +53,7 @@ Icon:
 - **Two-minute charts** for CPU, RAM, VRAM, GTT and disk occupancy.
 - **Process table** with PID, name, user, CPU %, RAM, GPU %, VRAM and GTT. You can filter, sort, open details and end a process after confirmation.
 - **Disks tab**: capacity of `/` and `/boot/efi`, a read/write chart, and free space over time.
-- **Info tab**: installed version, update check against `LOGANFOREWORD/debian-ug`, and install of the new release. The update uses no token, keeps a backup, replaces the app files and restarts Debian Ug. It does not delete models.
+- **Info tab**: aligned cards for the installed version, Debian Ug's own CPU and RAM, the update check against `LOGANFOREWORD/debian-ug`, and install of the new release. The footprint is read from `/proc/self` on the existing refresh. The update uses no token, keeps a backup, replaces the app files and icons, and restarts Debian Ug. It does not delete models.
 - **Single instance**: a second launch raises the window that is already open. `--dischi` opens Disks, `--info` opens Info.
 - **Refresh every 2 seconds**.
 - **Midnight-blue theme**, close to the icon colours.
@@ -134,7 +134,7 @@ sudo ./install.sh --system
 Or with the release `.deb`:
 
 ```bash
-sudo apt install ./debian-ug_1.3.2_all.deb
+sudo apt install ./debian-ug_1.3.3_all.deb
 ```
 
 Start:
@@ -239,18 +239,18 @@ The presentation script uses the real screenshots in `media/`, the icon and the 
 
 ## Changelog
 
+### 1.3.3 - 31 December 2026
+
+- Info tab laid out as midnight-blue cards, with Debian Ug's own CPU and RAM.
+- Installed window, menu and hicolor icons use the official Debian Open Use swirl. Upgrade rebuilds the icon cache.
+- Version 1.3.3.
+
 ### 1.3.2 - 31 December 2026
 
 - New icon: the Debian-style swirl stays fully inside the rounded square, with smooth arcs and no clipped edges. PNG sizes 16 through 512, plus a simplified master for 16, 24 and 32 px.
 - New English banner for v1.3.2, with the new icon and a real Processes screenshot.
 - README rewritten in English, with real v1.3.1 screenshots from the mini PC and a presentation animation built from those captures.
 - Application behaviour and the Italian interface are unchanged.
-
-### Unreleased graphics, on this branch only
-
-- The icon badge uses the official Debian Open Use swirl, unmodified, in the source red `#A80030`.
-- The banner and the presentation opening and end card use that icon.
-- The presentation is rebuilt at 60 fps for MP4 and 30 fps for WebP, from 2x masters.
 
 ### 1.3.1 - 30 December 2026
 

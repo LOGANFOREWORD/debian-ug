@@ -19,6 +19,6 @@
   <text x="628.7" y="274.0" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#d5e4f5">Disks</text>
   <rect x="692.8" y="252.0" width="52.3" height="32.0" rx="8" fill="#1a2b44"/>
   <text x="703.8" y="274.0" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="#d5e4f5">Info</text>
-  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">GTK 3, /proc and /sys, midnight-blue theme, v1.3.2</text>
+  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">GTK 3, /proc and /sys, midnight-blue theme, v1.3.3</text>
   <image xlink:href="../media/screenshot-processi.png" x="998" y="50" width="562" height="400"/>
 </svg>
