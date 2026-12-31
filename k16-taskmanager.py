@@ -539,6 +539,111 @@ def install_user_icons_from_dir(src_root):
     return copied
 
 
+def read_system_info():
+    """Dati di sistema letti una volta: file piccoli, nessuna scansione pesante."""
+    info = {
+        "debian": "n/d",
+        "kernel": "n/d",
+        "desktop": "n/d",
+        "cpu": "n/d",
+        "gpu": "n/d",
+        "ram": "n/d",
+    }
+    try:
+        with open("/etc/os-release", "r", encoding="utf-8", errors="replace") as fh:
+            vals = {}
+            for line in fh:
+                if "=" in line:
+                    key, val = line.rstrip("\n").split("=", 1)
+                    vals[key] = val.strip().strip('"')
+        info["debian"] = vals.get("PRETTY_NAME") or vals.get("VERSION") or "n/d"
+    except Exception:
+        pass
+    try:
+        info["kernel"] = os.uname().release
+    except Exception:
+        pass
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or ""
+    session = os.environ.get("XDG_SESSION_TYPE") or ""
+    if desktop and session:
+        info["desktop"] = "%s (%s)" % (desktop, session)
+    elif desktop or session:
+        info["desktop"] = desktop or session
+    try:
+        with open("/proc/cpuinfo", "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.lower().startswith("model name") or line.lower().startswith("cpu model"):
+                    info["cpu"] = line.split(":", 1)[1].strip()
+                    break
+    except Exception:
+        pass
+    drm = find_drm_device()
+    if drm:
+        gpu_name = None
+        for rel in ("product_name", "label"):
+            path = os.path.join(drm, rel)
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                    gpu_name = fh.read().strip()
+            except Exception:
+                gpu_name = None
+            if gpu_name:
+                break
+        if not gpu_name:
+            try:
+                with open(os.path.join(drm, "uevent"), "r", encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        if line.startswith("PCI_ID="):
+                            gpu_name = "PCI " + line.split("=", 1)[1].strip()
+                            break
+            except Exception:
+                gpu_name = None
+        info["gpu"] = gpu_name or "Radeon"
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("MemTotal:"):
+                    kib = int(line.split()[1])
+                    info["ram"] = "%.1f GiB" % (kib / 1024.0 / 1024.0)
+                    break
+    except Exception:
+        pass
+    return info
+
+
+def read_uptime_text():
+    try:
+        with open("/proc/uptime", "r", encoding="utf-8") as fh:
+            return _fmt_uptime(float(fh.read().split()[0]))
+    except Exception:
+        return "n/d"
+
+
+def load_info_icon_pixbuf(size=112):
+    """Icona grande per la scheda Info: preferisce il PNG 512 ufficiale."""
+    try:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+    except Exception:
+        return None
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(here, "assets", "debian-ug-512.png"),
+        os.path.join(os.path.dirname(here), "assets", "debian-ug-512.png"),
+        os.path.join(here, "debian-ug.png"),
+        find_icon_path(),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            try:
+                pix = GdkPixbuf.Pixbuf.new_from_file(path)
+                return pix.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+            except Exception:
+                continue
+    return None
+
+
 def read_self_usage(prev):
     """CPU e RSS di questo processo, solo da /proc/self. Nessun timer extra."""
     ticks = None
@@ -2587,7 +2692,7 @@ def build_gui(collector):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             card.set_name("panel")
             card.set_hexpand(True)
-            card.set_vexpand(False)
+            card.set_vexpand(True)
             card.pack_start(styled_label(title, "title"), False, False, 0)
             return card
 
@@ -2610,17 +2715,27 @@ def build_gui(collector):
 
             grid = Gtk.Grid()
             grid.set_column_homogeneous(True)
+            grid.set_row_homogeneous(True)
             grid.set_column_spacing(8)
             grid.set_row_spacing(8)
             grid.set_hexpand(True)
+            grid.set_vexpand(True)
 
             version = self._info_card("Debian Ug")
+            brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+            icon_pix = load_info_icon_pixbuf(168)
+            if icon_pix is not None:
+                brand.pack_start(Gtk.Image.new_from_pixbuf(icon_pix), False, False, 0)
+            brand_txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            brand_txt.set_valign(Gtk.Align.CENTER)
             self.lbl_info_ver = self._info_value(
                 "Versione installata: %s" % installed_version(), "metric")
-            version.pack_start(self.lbl_info_ver, False, False, 0)
+            brand_txt.pack_start(self.lbl_info_ver, False, False, 0)
             self.lbl_info_repo = self._info_value(
                 "Repository: https://github.com/%s" % GITHUB_REPO, "muted")
-            version.pack_start(self.lbl_info_repo, False, False, 0)
+            brand_txt.pack_start(self.lbl_info_repo, False, False, 0)
+            brand.pack_start(brand_txt, True, True, 0)
+            version.pack_start(brand, True, True, 0)
             grid.attach(version, 0, 0, 1, 1)
 
             foot = self._info_card("Consumo di Debian Ug")
@@ -2629,15 +2744,20 @@ def build_gui(collector):
             self.lbl_info_ram = self._info_value("RAM: n/d", "value")
             foot.pack_start(self.lbl_info_ram, False, False, 0)
             foot.pack_start(self._info_value(
-                "Solo questo processo, letto da /proc/self a ogni aggiornamento.",
-                "muted"), False, False, 0)
+                "CPU di questo processo negli ultimi 2 minuti.", "muted"), False, False, 0)
+            self.history_self_cpu = []
+            self.spark_self_cpu = Sparkline(
+                self.history_self_cpu, max_points=60, color=ACCENT, height=78,
+                auto_scale=False, min_value=0.0, max_value=5.0,
+                axis_fmt=lambda v: "%.1f" % v)
+            foot.pack_start(self.spark_self_cpu, True, True, 0)
             grid.attach(foot, 1, 0, 1, 1)
 
             updates = self._info_card("Aggiornamenti")
             self.lbl_info_remote = self._info_value(
                 "Versione su GitHub: controllo in corso...", "value")
             updates.pack_start(self.lbl_info_remote, False, False, 0)
-            self.lbl_info_status = self._info_value("Stato aggiornamenti: n/d", "value")
+            self.lbl_info_status = self._info_value("", "muted")
             updates.pack_start(self.lbl_info_status, False, False, 0)
             actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             self.btn_check_upd = Gtk.Button(label="Controlla aggiornamenti")
@@ -2652,6 +2772,23 @@ def build_gui(collector):
             updates.pack_start(self.lbl_info_msg, False, False, 0)
             grid.attach(updates, 0, 1, 1, 1)
 
+            sysinfo = read_system_info()
+            system = self._info_card("Sistema")
+            self.lbl_info_debian = self._info_value("Debian: %s" % sysinfo["debian"], "value")
+            self.lbl_info_kernel = self._info_value("Kernel: %s" % sysinfo["kernel"], "value")
+            self.lbl_info_desktop = self._info_value("Sessione: %s" % sysinfo["desktop"], "value")
+            self.lbl_info_cpu_model = self._info_value("CPU: %s" % sysinfo["cpu"], "value")
+            self.lbl_info_gpu_model = self._info_value("GPU: %s" % sysinfo["gpu"], "value")
+            self.lbl_info_ram_total = self._info_value("RAM totale: %s" % sysinfo["ram"], "value")
+            self.lbl_info_uptime = self._info_value("Acceso da: %s" % read_uptime_text(), "value")
+            for lab in (
+                self.lbl_info_debian, self.lbl_info_kernel, self.lbl_info_desktop,
+                self.lbl_info_cpu_model, self.lbl_info_gpu_model, self.lbl_info_ram_total,
+                self.lbl_info_uptime,
+            ):
+                system.pack_start(lab, False, False, 0)
+            grid.attach(system, 1, 1, 1, 1)
+
             note = self._info_card("Come funziona l'aggiornamento")
             note.pack_start(self._info_value(
                 "La scheda Info legge la versione pubblicata su GitHub, senza token. "
@@ -2659,10 +2796,25 @@ def build_gui(collector):
                 "fa un backup, installa i file e riavvia Debian Ug. "
                 "Non chiede sudo interattivo e non tocca i modelli.",
                 "muted"), False, False, 0)
-            grid.attach(note, 1, 1, 1, 1)
+            grid.attach(note, 0, 2, 1, 1)
 
-            page.pack_start(grid, False, False, 0)
+            credits = self._info_card("Crediti e licenza")
+            credits.pack_start(self._info_value(
+                "Debian Ug. Il codice di questa applicazione e' nel repository del progetto.",
+                "value"), False, False, 0)
+            credits.pack_start(self._info_value(
+                "Lo swirl e' il Debian Open Use Logo, Copyright (c) 1999 "
+                "Software in the Public Interest, Inc., rilasciato sotto "
+                "LGPL-3+ e CC BY-SA 3.0. Fonte: https://www.debian.org/logos/",
+                "muted"), False, False, 0)
+            credits.pack_start(self._info_value(
+                "Debian Ug non e' affiliato al progetto Debian.",
+                "muted"), False, False, 0)
+            grid.attach(credits, 1, 2, 1, 1)
+
+            page.pack_start(grid, True, True, 0)
             self._self_usage = None
+            self._self_usage_ready = False
             return outer
 
         def refresh_info_footprint(self):
@@ -2681,6 +2833,13 @@ def build_gui(collector):
                 ram_txt = "RAM: %.1f MiB" % (sample["rss_kib"] / 1024.0)
             self._set_label(self.lbl_info_cpu, cpu_txt)
             self._set_label(self.lbl_info_ram, ram_txt)
+            if sample.get("cpu") is not None and hasattr(self, "spark_self_cpu"):
+                # Il primo campione dopo l'avvio include il costo di apertura.
+                if self._self_usage_ready:
+                    self.spark_self_cpu.append(min(5.0, sample["cpu"]))
+                self._self_usage_ready = True
+            if hasattr(self, "lbl_info_uptime"):
+                self._set_label(self.lbl_info_uptime, "Acceso da: %s" % read_uptime_text())
 
         def build_gpu_panel(self):
             panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -2836,7 +2995,8 @@ def build_gui(collector):
             self._update_busy = True
             self.btn_check_upd.set_sensitive(False)
             self.btn_apply_upd.set_sensitive(False)
-            self.lbl_info_status.set_text("Stato aggiornamenti: controllo GitHub in corso...")
+            self.lbl_info_remote.set_text("Versione su GitHub: controllo in corso...")
+            self.lbl_info_status.set_text("")
             self.lbl_info_msg.set_text("")
 
             def worker():
@@ -2850,12 +3010,23 @@ def build_gui(collector):
             self._update_info = info
             self.btn_check_upd.set_sensitive(True)
             remote = info.get("remote") or "n/d"
-            self.lbl_info_remote.set_text("Versione su GitHub: %s" % remote)
-            self.lbl_info_status.set_text("Stato aggiornamenti: %s" % (info.get("message") or "n/d"))
+            if not info.get("ok"):
+                self.lbl_info_remote.set_text("Versione su GitHub: n/d")
+                self.lbl_info_status.set_text(info.get("message") or "Controllo non riuscito.")
+            elif info.get("newer"):
+                self.lbl_info_remote.set_text(
+                    "Versione su GitHub: %s - nuova versione disponibile" % remote)
+                self.lbl_info_status.set_text("")
+            else:
+                self.lbl_info_remote.set_text(
+                    "Versione su GitHub: %s - sei aggiornato" % remote)
+                self.lbl_info_status.set_text("")
             self.btn_apply_upd.set_sensitive(bool(info.get("ok") and info.get("newer")))
             if info.get("newer"):
                 self.lbl_info_msg.set_text(
-                    "E' disponibile un aggiornamento. L'installazione riavvia Debian Ug.")
+                    "L'installazione riavvia Debian Ug.")
+            else:
+                self.lbl_info_msg.set_text("")
             return False
 
         def on_apply_update(self, _btn):
