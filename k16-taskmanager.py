@@ -37,7 +37,7 @@ import urllib.error
 import urllib.request
 
 APP_NAME = "Debian Ug"
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 GITHUB_REPO = "LOGANFOREWORD/debian-ug"
 GITHUB_API = "https://api.github.com/repos/" + GITHUB_REPO
 GITHUB_RAW_VERSION = "https://raw.githubusercontent.com/%s/main/VERSION" % GITHUB_REPO
@@ -411,6 +411,10 @@ def apply_github_update(zip_url=None):
                     os.makedirs(dest_dir, exist_ok=True)
                     if os.path.isfile(src_icon):
                         shutil.copy2(src_icon, os.path.join(dest_dir, "debian-ug.png"))
+                pix_dir = os.path.join(home, ".local", "share", "pixmaps")
+                os.makedirs(pix_dir, exist_ok=True)
+                shutil.copy2(icon_src, os.path.join(pix_dir, "debian-ug.png"))
+                refresh_user_icon_cache()
 
         launcher = os.path.join(home, "bin", "debian-ug")
         with open(launcher, "w", encoding="utf-8") as f:
@@ -473,12 +477,97 @@ def apply_github_deb(deb_url):
         icon_src = os.path.join(extract_dir, "usr", "lib", "debian-ug", "debian-ug.png")
         if os.path.isfile(icon_src):
             shutil.copy2(icon_src, os.path.join(home, "bin", "debian-ug.png"))
+            lib_icon = os.path.join(home, ".local", "lib", "debian-ug", "debian-ug.png")
+            os.makedirs(os.path.dirname(lib_icon), exist_ok=True)
+            shutil.copy2(icon_src, lib_icon)
+        install_user_icons_from_dir(extract_dir)
         return True, ("Pacchetto .deb estratto nella home, senza sudo. Backup in %s. "
                       "Riavvio di Debian Ug in corso." % backup)
     except Exception as exc:
         return False, "Installazione .deb non riuscita: %s" % exc
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def refresh_user_icon_cache():
+    """Ricostruisce la cache icone utente, cosi' il menu non tiene l'icona vecchia."""
+    icons = os.path.join(os.path.expanduser("~"), ".local", "share", "icons", "hicolor")
+    if not os.path.isdir(icons):
+        return
+    cache = os.path.join(icons, "icon-theme.cache")
+    try:
+        if os.path.isfile(cache):
+            os.remove(cache)
+    except OSError:
+        pass
+    try:
+        subprocess.check_call(
+            ["gtk-update-icon-cache", "-f", "-t", icons],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:
+        pass
+
+
+def install_user_icons_from_dir(src_root):
+    """Copia le icone hicolor 16-512 dalla cartella estratta, se presenti."""
+    home = os.path.expanduser("~")
+    copied = False
+    for size in (16, 24, 32, 48, 64, 128, 256, 512):
+        candidates = (
+            os.path.join(src_root, "assets", "debian-ug-%d.png" % size),
+            os.path.join(src_root, "usr", "share", "icons", "hicolor",
+                         "%dx%d" % (size, size), "apps", "debian-ug.png"),
+        )
+        src = next((path for path in candidates if os.path.isfile(path)), None)
+        if not src:
+            continue
+        dest_dir = os.path.join(home, ".local", "share", "icons", "hicolor",
+                                "%dx%d" % (size, size), "apps")
+        os.makedirs(dest_dir, exist_ok=True)
+        shutil.copy2(src, os.path.join(dest_dir, "debian-ug.png"))
+        copied = True
+    pix = os.path.join(src_root, "assets", "debian-ug-256.png")
+    if not os.path.isfile(pix):
+        pix = os.path.join(src_root, "usr", "share", "pixmaps", "debian-ug.png")
+    if os.path.isfile(pix):
+        pix_dir = os.path.join(home, ".local", "share", "pixmaps")
+        os.makedirs(pix_dir, exist_ok=True)
+        shutil.copy2(pix, os.path.join(pix_dir, "debian-ug.png"))
+        copied = True
+    if copied:
+        refresh_user_icon_cache()
+    return copied
+
+
+def read_self_usage(prev):
+    """CPU e RSS di questo processo, solo da /proc/self. Nessun timer extra."""
+    ticks = None
+    rss_kib = None
+    try:
+        with open("/proc/self/stat", "r", encoding="utf-8") as fh:
+            stat = fh.read()
+        rparen = stat.rfind(")")
+        fields = stat[rparen + 2:].split()
+        ticks = int(fields[11]) + int(fields[12])
+    except Exception:
+        ticks = None
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    rss_kib = int(line.split()[1])
+                    break
+    except Exception:
+        rss_kib = None
+    now = time.monotonic()
+    cpu = None
+    if prev and ticks is not None and prev.get("ticks") is not None:
+        dt = now - prev.get("t", now)
+        dticks = ticks - prev["ticks"]
+        clk = os.sysconf("SC_CLK_TCK") or 100
+        if dt > 0 and dticks >= 0 and clk:
+            cpu = (dticks / float(clk)) / dt * 100.0
+    return {"t": now, "ticks": ticks, "cpu": cpu, "rss_kib": rss_kib}
 
 
 def apply_available_update(info):
@@ -2494,29 +2583,62 @@ def build_gui(collector):
             panel.pack_start(self.spark_ram, False, False, 0)
             return panel
 
+        def _info_card(self, title):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            card.set_name("panel")
+            card.set_hexpand(True)
+            card.set_vexpand(False)
+            card.pack_start(styled_label(title, "title"), False, False, 0)
+            return card
+
+        def _info_value(self, text, css_class="value"):
+            label = styled_label(text, css_class)
+            label.set_line_wrap(True)
+            label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            label.set_xalign(0.0)
+            label.set_hexpand(True)
+            return label
+
         def build_info_page(self):
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             scroll = Gtk.ScrolledWindow()
             scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
             outer.pack_start(scroll, True, True, 0)
-            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            page.set_border_width(12)
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            page.set_border_width(8)
             scroll.add(page)
 
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-            card.set_name("panel")
-            card.pack_start(styled_label("Debian Ug", "apptitle"), False, False, 0)
-            self.lbl_info_ver = styled_label("Versione installata: %s" % installed_version(), "metric")
-            card.pack_start(self.lbl_info_ver, False, False, 0)
-            self.lbl_info_repo = styled_label("Repository: https://github.com/%s" % GITHUB_REPO, "value")
-            card.pack_start(self.lbl_info_repo, False, False, 0)
-            self.lbl_info_remote = styled_label("Versione su GitHub: controllo in corso...", "value")
-            card.pack_start(self.lbl_info_remote, False, False, 0)
-            self.lbl_info_status = styled_label("Stato aggiornamenti: n/d", "value")
-            self.lbl_info_status.set_line_wrap(True)
-            card.pack_start(self.lbl_info_status, False, False, 0)
-            page.pack_start(card, False, False, 0)
+            grid = Gtk.Grid()
+            grid.set_column_homogeneous(True)
+            grid.set_column_spacing(8)
+            grid.set_row_spacing(8)
+            grid.set_hexpand(True)
 
+            version = self._info_card("Debian Ug")
+            self.lbl_info_ver = self._info_value(
+                "Versione installata: %s" % installed_version(), "metric")
+            version.pack_start(self.lbl_info_ver, False, False, 0)
+            self.lbl_info_repo = self._info_value(
+                "Repository: https://github.com/%s" % GITHUB_REPO, "muted")
+            version.pack_start(self.lbl_info_repo, False, False, 0)
+            grid.attach(version, 0, 0, 1, 1)
+
+            foot = self._info_card("Consumo di Debian Ug")
+            self.lbl_info_cpu = self._info_value("CPU: n/d", "metric")
+            foot.pack_start(self.lbl_info_cpu, False, False, 0)
+            self.lbl_info_ram = self._info_value("RAM: n/d", "value")
+            foot.pack_start(self.lbl_info_ram, False, False, 0)
+            foot.pack_start(self._info_value(
+                "Solo questo processo, letto da /proc/self a ogni aggiornamento.",
+                "muted"), False, False, 0)
+            grid.attach(foot, 1, 0, 1, 1)
+
+            updates = self._info_card("Aggiornamenti")
+            self.lbl_info_remote = self._info_value(
+                "Versione su GitHub: controllo in corso...", "value")
+            updates.pack_start(self.lbl_info_remote, False, False, 0)
+            self.lbl_info_status = self._info_value("Stato aggiornamenti: n/d", "value")
+            updates.pack_start(self.lbl_info_status, False, False, 0)
             actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             self.btn_check_upd = Gtk.Button(label="Controlla aggiornamenti")
             self.btn_check_upd.connect("clicked", self.on_check_update)
@@ -2525,24 +2647,40 @@ def build_gui(collector):
             self.btn_apply_upd.set_sensitive(False)
             self.btn_apply_upd.connect("clicked", self.on_apply_update)
             actions.pack_start(self.btn_apply_upd, False, False, 0)
-            page.pack_start(actions, False, False, 0)
+            updates.pack_start(actions, False, False, 0)
+            self.lbl_info_msg = self._info_value("", "muted")
+            updates.pack_start(self.lbl_info_msg, False, False, 0)
+            grid.attach(updates, 0, 1, 1, 1)
 
-            note = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            note.set_name("panel")
-            note.pack_start(styled_label("Come funziona l'aggiornamento", "title"), False, False, 0)
-            txt = styled_label(
+            note = self._info_card("Come funziona l'aggiornamento")
+            note.pack_start(self._info_value(
                 "La scheda Info legge la versione pubblicata su GitHub, senza token. "
-                "Se c'e' una versione nuova, Aggiorna da GitHub scarica lo zip pubblico, "
-                "fa un backup, installa i file nella home dell'utente e riavvia Debian Ug. "
+                "Se c'e' una versione nuova, Aggiorna da GitHub scarica il pacchetto, "
+                "fa un backup, installa i file e riavvia Debian Ug. "
                 "Non chiede sudo interattivo e non tocca i modelli.",
-                "muted")
-            txt.set_line_wrap(True)
-            note.pack_start(txt, False, False, 0)
-            self.lbl_info_msg = styled_label("", "value")
-            self.lbl_info_msg.set_line_wrap(True)
-            note.pack_start(self.lbl_info_msg, False, False, 0)
-            page.pack_start(note, False, False, 0)
+                "muted"), False, False, 0)
+            grid.attach(note, 1, 1, 1, 1)
+
+            page.pack_start(grid, False, False, 0)
+            self._self_usage = None
             return outer
+
+        def refresh_info_footprint(self):
+            """Aggiorna CPU e RAM proprie. Chiamata solo dal timer gia' esistente."""
+            if not hasattr(self, "lbl_info_cpu"):
+                return
+            sample = read_self_usage(self._self_usage)
+            self._self_usage = sample
+            if sample.get("cpu") is None:
+                cpu_txt = "CPU: n/d"
+            else:
+                cpu_txt = "CPU: %.1f %%" % sample["cpu"]
+            if sample.get("rss_kib") is None:
+                ram_txt = "RAM: n/d"
+            else:
+                ram_txt = "RAM: %.1f MiB" % (sample["rss_kib"] / 1024.0)
+            self._set_label(self.lbl_info_cpu, cpu_txt)
+            self._set_label(self.lbl_info_ram, ram_txt)
 
         def build_gpu_panel(self):
             panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -2687,6 +2825,7 @@ def build_gui(collector):
                     self.refresh_disks_page(snap)
             elif page_num == 2:
                 self.lbl_info_ver.set_text("Versione installata: %s" % installed_version())
+                self.refresh_info_footprint()
                 stale = self._update_info is None or not self._update_info.get("ok")
                 if stale and not self._update_busy:
                     self.on_check_update(None)
@@ -2994,6 +3133,8 @@ def build_gui(collector):
                 self.refresh_disks_page(data)
             elif page == 0:
                 self.refresh_table()
+            elif page == 2:
+                self.refresh_info_footprint()
 
         def refresh_table(self):
             """Ricostruisce la tabella dei processi filtrata e ordinata."""

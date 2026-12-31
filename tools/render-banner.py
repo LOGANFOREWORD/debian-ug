@@ -51,7 +51,7 @@ def main():
 
     draw.text(
         (270, 308),
-        "GTK 3, /proc and /sys, midnight-blue theme, v1.3.2",
+        "GTK 3, /proc and /sys, midnight-blue theme, v1.3.3",
         font=font(FONT, 20),
         fill="#9bb0c7",
     )
@@ -86,7 +86,7 @@ def main():
   <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">Debian Ug</text>
   <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">A lightweight task manager for Debian 13 (Xfce)</text>
 {chr(10).join(chip_svg)}
-  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">GTK 3, /proc and /sys, midnight-blue theme, v1.3.2</text>
+  <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">GTK 3, /proc and /sys, midnight-blue theme, v1.3.3</text>
   <image xlink:href="../media/screenshot-processi.png" x="{sx}" y="{sy}" width="{shot.size[0]}" height="{shot.size[1]}"/>
 </svg>
 '''
