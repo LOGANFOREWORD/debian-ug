@@ -35,7 +35,7 @@ def main():
     canvas.paste(icon, (48, 156), icon)
 
     draw.text((268, 128), "DEBIAN UG", font=font(FONT_B, 56), fill="#f4f7fb")
-    draw.text((270, 200), "Per Debian 13 Xfce", font=font(FONT, 24), fill="#7ddecf")
+    draw.text((270, 200), "Debian 13 Xfce", font=font(FONT, 24), fill="#7ddecf")
 
     x = 270
     y = 252
@@ -84,7 +84,7 @@ def main():
   <rect width="10" height="{H}" fill="#A80030"/>
   <image xlink:href="debian-ug-512.png" x="48" y="156" width="188" height="188"/>
   <text x="268" y="172" font-family="Inter, sans-serif" font-size="56" font-weight="700" fill="#f4f7fb">DEBIAN UG</text>
-  <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">Per Debian 13 Xfce</text>
+  <text x="270" y="222" font-family="Inter, sans-serif" font-size="24" fill="#7ddecf">Debian 13 Xfce</text>
 {chr(10).join(chip_svg)}
   <text x="270" y="328" font-family="Inter, sans-serif" font-size="20" fill="#9bb0c7">v1.3.3</text>
   <image xlink:href="../media/screenshot-processi.png" x="{sx}" y="{sy}" width="{shot.size[0]}" height="{shot.size[1]}"/>
